@@ -51,7 +51,11 @@ def hero():
 
 # Headings wash out a little more the further down the page you read.
 def headings():
-    for name, s, year in [('why', 'The wait is the worst part', 1984), ('drivers', 'For drivers', 1992), ('washes', 'For car washes', 2000), ('journey', 'One wash, two sides', 2008), ('bays', 'No double booking', 2014), ('trust', 'Checked before listed', 2020), ('status', 'Where it stands', 2026)]:
+    names = [('why', 'The wait is the worst part'), ('idea', 'One shared picture'), ('drivers', 'For drivers'), ('washes', 'For car washes'), ('journey', 'One wash, two sides'), ('stages', 'Always know the stage'),
+             ('bays', 'No double booking'), ('changes', 'When plans change'), ('join', 'Joining WashOut'), ('trust', 'Checked before listed'), ('team', 'A role for everyone'), ('numbers', 'The day in numbers'),
+             ('privacy', 'Private by default'), ('beliefs', 'What we stand by'), ('questions', 'Questions'), ('status', 'Where it stands')]
+    for i, (name, s) in enumerate(names):
+        year = 1982 + i * 3
         for mode, fill in (('light', INK), ('dark', '#FFFFFF')):
             p, w = text(s, 2, 46, 44, fill, font=MELT, year=year); save(f'h-{name}-{mode}.svg', round(w) + 6, 62, p, s)
 
@@ -101,4 +105,31 @@ def review():
     body += arrow('M286 120H320', 'M310 109L321 120L310 131') + arrow('M578 120H612', 'M602 109L613 120L602 131') + arrow('M418 190V288', 'M407 278L418 289L429 278') + arrow('M482 290V192', 'M471 202L482 191L493 202')
     body += T('Needs more', 398, 247, 23, INK, 600, 'end') + T('Sent again', 502, 247, 23, INK, 600)
     save('review.svg', W, H, body, 'A car wash registers, is checked by a person, and then goes live. If something is missing it gets a clear note, fixes the details and is checked again.')
-hero(); headings(); journey(); bays(); review()
+
+def badges():
+    for name, a, b, fill, ink in [('status', 'Status', 'In development', ORANGE, INK), ('release', 'Release', 'One', '#FFFFFF', INK), ('market', 'Made for', 'Kenya', '#04AD48', INK), ('drivers', 'Drivers', 'Android app', BLUE, '#FFFFFF'), ('business', 'Car washes', 'Web portal', BLUE, '#FFFFFF'), ('prices', 'Prices in', 'KES', '#FFE9CF', INK)]:
+        pa, wa = text(a, 18, 27, 17, '#FFFFFF', 600); pb, wb = text(b, 0, 0, 15, ink, font=MELT, year=1984)
+        w = round(18 + wa + 14 + 14 + wb + 18); x = 18 + wa + 14
+        save(f'badge-{name}.svg', w, 42, f'<rect width="{w}" height="42" rx="21" fill="{NAVY}"/><rect x="{x:.0f}" y="4" width="{w - 4 - x:.0f}" height="34" rx="17" fill="{fill}"/>' + pa + T(b, x + 14, 27, 15, ink, font=MELT, year=1984), f'{a}: {b}')
+
+# The stages a driver sees, as a tank that fills up.
+def stages():
+    W, H, items = 900, 360, [('Confirmed', 'Time is held'), ('Received', 'Car is here'), ('Washing', 'In the bay'), ('Finished', 'Wash is done'), ('Ready', 'Come and get it'), ('Collected', 'All done')]
+    body, w = f'<rect width="{W}" height="{H}" rx="28" fill="{SOFT}"/>', 126
+    for i, (a, b) in enumerate(items):
+        x, fill = 42 + i * 138, 66 + 124 * i / 5
+        body += f'<clipPath id="c{i}"><rect x="{x}" y="46" width="{w}" height="190" rx="22"/></clipPath><rect x="{x}" y="46" width="{w}" height="190" rx="22" fill="#fff"/><g clip-path="url(#c{i})"><path fill="{ORANGE if i == 5 else BLUE}" d="M{x} {236 - fill + 10:.0f}q{w / 4} -14 {w / 2} 0t{w / 2} 0V240H{x}Z"/></g>'
+        body += T(str(i + 1), x + w / 2, 220, 40, INK if i == 5 else '#fff', anchor='middle', font=MELT, year=1984) + T(a, x + w / 2, 280, 24, INK, 700, 'middle') + T(b, x + w / 2, 311, 18, GREY, 500, 'middle')
+    save('stages.svg', W, H, body, 'The six stages of a wash: confirmed, received, washing, finished, ready and collected.')
+
+# Who can do what in the business portal.
+def roles():
+    cols = ['Owner', 'Manager', 'Front desk', 'Wash bay']; rows = [('Move washes along', 4), ('Bookings and walk-ins', 3), ('Customer contacts', 3), ('Services and prices', 2), ('Reports', 2), ('Invite the floor team', 2), ('Choose managers', 1), ('Send for review', 1)]
+    W, top, rh = 900, 120, 62; H = top + rh * len(rows) + 40; X = lambda i: 430 + i * 130
+    body = f'<rect width="{W}" height="{H}" rx="28" fill="{DEEP}"/>' + ''.join(T(c, X(i), 74, 23, '#fff', 700, 'middle') for i, c in enumerate(cols))
+    for r, (name, n) in enumerate(rows):
+        y = top + r * rh + rh / 2; body += T(name, 46, y + 8, 25, '#fff', 500)
+        if n > 1: body += f'<path d="M{X(0)} {y}H{X(n - 1)}" stroke="{ORANGE}" stroke-width="34" stroke-linecap="round"/>'
+        body += ''.join(f'<circle cx="{X(i)}" cy="{y}" r="17" fill="{ORANGE}"/><path d="M{X(i) - 7} {y}l5 6 10 -11" fill="none" stroke="{INK}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' if i < n else f'<circle cx="{X(i)}" cy="{y}" r="4" fill="#5A6A92"/>' for i in range(4))
+    save('roles.svg', W, H, body, 'Owners can do everything. Managers do everything except choosing managers and sending the business for review. The front desk handles bookings, walk-ins and customers. Wash-bay staff only move washes along.')
+hero(); headings(); badges(); journey(); stages(); bays(); review(); roles()

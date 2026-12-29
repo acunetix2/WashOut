@@ -118,3 +118,7 @@ dialog.side { width: min(480px, 100vw); height: 100dvh; max-height: none; margin
 }
 @media (max-width: 480px) { .hours > div { flex-wrap: wrap; padding-block: 8px; gap: 0 12px; } .times { width: 100%; } .times input { flex: 1; } .list li > button { padding: 12px 16px; gap: 4px 12px; } .inline { flex-wrap: wrap; } .inline .field { flex: 1 0 100%; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 1ms !important; } }
+
+/* A focused field shows one line only: the outline sits exactly over the border instead of around it. */
+:is(.field, .times, .money, .switcher) :is(input:not([type=checkbox], [type=radio]), select, textarea):focus-visible, .search:focus-within { outline-width: 2px; outline-offset: -2px; }
+.auth .field .box input:focus-visible { outline-color: var(--color-primary); }
