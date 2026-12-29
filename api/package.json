@@ -1,0 +1,34 @@
+{
+  "name": "@washout/api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "migrate": "node --env-file-if-exists=.env src/db/migrate.ts",
+    "seed": "node --env-file-if-exists=.env src/db/seed.ts",
+    "review": "node --env-file-if-exists=.env src/db/review.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=4 \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@better-auth/infra": "^0.4.38",
+    "aws4fetch": "^1.0.20",
+    "better-auth": "^1.7.32",
+    "express": "^5.3.0",
+    "helmet": "^9.0.0",
+    "ioredis": "^6.2.0",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}

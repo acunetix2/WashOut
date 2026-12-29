@@ -1,0 +1,341 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:washout/data/api.dart';
+import 'package:washout/data/app_state.dart';
+import 'package:washout/data/format.dart';
+import 'package:washout/data/google.dart';
+import 'package:washout/data/models.dart';
+import 'package:washout/data/unlock.dart';
+import 'package:washout/main.dart';
+import 'package:washout/screens/auth.dart';
+import 'package:washout/screens/bookings.dart';
+import 'package:washout/screens/contact.dart';
+import 'package:washout/screens/preview.dart';
+import 'package:washout/screens/profile.dart';
+import 'package:washout/screens/provider_detail.dart';
+import 'package:washout/screens/recovery.dart';
+import 'package:washout/screens/unlock.dart';
+import 'package:washout/theme/theme.dart';
+import 'package:washout/widgets/buttons.dart';
+import 'package:washout/widgets/common.dart';
+import 'package:washout/widgets/motion.dart';
+
+class MemoryStore implements TokenStore {
+  MemoryStore([this.token]);
+  String? token;
+  @override
+  Future<String?> read() async => token;
+  @override
+  Future<void> write(String? t) async => token = t;
+  String? choice;
+  @override
+  Future<String?> readUnlock() async => choice;
+  @override
+  Future<void> writeUnlock(String? c) async => choice = c;
+}
+
+class FakeUnlock implements PhoneUnlock {
+  FakeUnlock({this.has = false, this.result = UnlockResult.ok});
+  bool has;
+  UnlockResult result;
+  @override
+  Future<bool> available() async => has;
+  @override
+  Future<UnlockResult> check(String reason) async => result;
+}
+
+class FakeGoogle implements GoogleAccounts {
+  FakeGoogle(this.token);
+  String? token;
+  @override
+  bool get ready => true;
+  @override
+  Future<String?> idToken() async => token;
+  @override
+  Future<void> forget() async {}
+}
+
+Json booking(String status, {List<String> path = const [], bool change = false}) => {
+      'id': 'b1', 'reference': 'WO-123456', 'status': status, 'startsAt': '2027-01-04T05:00:00.000Z', 'endsAt': '2027-01-04T05:30:00.000Z', 'totalKes': 350,
+      'registration': 'KDL 123A', 'vehicleLabel': 'Toyota Corolla', 'cancelReason': null, 'providerId': 'p1', 'providerName': 'Test Wash', 'providerPhone': '+254700000009',
+      'area': 'Kilimani', 'address': 'Road', 'lat': -1.2, 'lng': 36.7, 'photoUrl': null, 'canCancel': change, 'canReschedule': change,
+      'services': [{'name': 'Exterior wash', 'kind': 'exterior', 'priceKes': 350}],
+      'events': [for (final s in path) {'type': 'status', 'status': s, 'at': '2027-01-04T05:00:00.000Z'}],
+    };
+final provider = {
+  'id': 'p1', 'name': 'Test Wash', 'area': 'Kilimani', 'address': 'Road', 'phone': '+254700000009', 'description': 'About', 'photoUrl': '/media/x.jpg', 'lat': -1.2, 'lng': 36.7,
+  'distanceKm': null, 'openNow': true, 'todayHours': {'opens': '08:00', 'closes': '20:00'}, 'verifiedAt': null, 'fromPriceKes': 350, 'kinds': ['exterior'], 'bookingWindowDays': 14,
+  'confirmationMode': 'instant', 'cancelCutoffMinutes': 60, 'rescheduleCutoffMinutes': null,
+  'services': [{'id': 's1', 'kind': 'exterior', 'name': 'Exterior wash', 'inclusions': 'Foam', 'durationMinutes': 30, 'prices': [{'categoryId': 'c1', 'priceKes': 350}]}],
+};
+final vehicle = {'id': 'v1', 'registration': 'KDL 123A', 'make': 'Toyota', 'model': 'Corolla', 'notes': null, 'categoryId': 'c1', 'categoryName': 'Saloon', 'isPrimary': true};
+
+typedef Handler = Object? Function(http.Request);
+http.Response reply(Object? body, [int status = 200]) => http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
+
+AppState stateWith(Map<String, Handler> routes, {String? token = 'refresh', MemoryStore? store, FakeUnlock? unlock, FakeGoogle? google}) => AppState(unlock: unlock ?? FakeUnlock(), google: google, Api(
+      base: 'http://test', store: store ?? MemoryStore(token),
+      client: MockClient((r) async {
+        final h = routes['${r.method} ${r.url.path}'];
+        if (h != null) { final v = h(r); return v is http.Response ? v : reply(v); }
+        if (r.url.path == '/v1/auth/refresh') return reply({'accessToken': 'a', 'refreshToken': 'r'});
+        if (r.url.path == '/v1/me') return reply({'phone': '+254712345678', 'fullName': 'Asha'});
+        if (r.url.path == '/v1/notifications') return reply({'items': [], 'unread': 0});
+        return reply({'items': []});
+      }),
+    ));
+Widget host(AppState s, Widget w, {double scale = 1}) => AppScope(state: s, child: MaterialApp(theme: buildTheme(), home: w,
+    builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale), disableAnimations: true), child: child!)));
+void phone(WidgetTester t, [Size size = const Size(360, 760)]) {
+  t.view.physicalSize = size * 2; t.view.devicePixelRatio = 2;
+  addTearDown(t.view.reset);
+}
+
+void main() {
+  test('formats use KES, Kenyan phones and Nairobi time', () {
+    expect(kes(1500), 'KES 1,500');
+    expect(normalizePhone('0712 345 678'), '+254712345678');
+    expect(normalizePhone('0812345678'), null);
+    expect(prettyPhone('+254712345678'), '+254 712 345 678');
+    expect(timeOf(DateTime.parse('2027-01-04T21:30:00Z')), '12:30 AM');
+    expect(shortDate(DateTime.parse('2027-01-04T21:30:00Z')), '5 Jan 2027');
+  });
+  test('calls made together share one token refresh', () async {
+    var refreshes = 0;
+    final s = stateWith({'POST /v1/auth/refresh': (_) { refreshes++; return {'accessToken': 'a$refreshes', 'refreshToken': 'r$refreshes'}; }});
+    await Future.wait([s.api.get('/v1/vehicles'), s.api.get('/v1/bookings'), s.api.get('/v1/me')]);
+    expect(refreshes, 1);
+  });
+  test('a dropped connection is retried once for reads, never for writes', () async {
+    var reads = 0, writes = 0;
+    final s = stateWith({
+      'GET /v1/vehicles': (_) => ++reads == 1 ? throw http.ClientException('closed') : {'items': []},
+      'POST /v1/vehicles': (_) { writes++; throw http.ClientException('closed'); },
+    });
+    expect(await s.api.get('/v1/vehicles'), {'items': []});
+    await expectLater(s.api.post('/v1/vehicles', {}), throwsA(isA<ApiException>()));
+    expect((reads, writes), (2, 1));
+  });
+  testWidgets('sign in checks the phone number before asking the server', (t) async {
+    phone(t);
+    var asked = 0;
+    final s = stateWith({'POST /v1/auth/otp/request': (_) { asked++; return {'resendAfterSeconds': 60}; }}, token: null);
+    await t.pumpWidget(WashOutApp(state: s)); await t.pump(); await t.pump(const Duration(milliseconds: 400));
+    await t.enterText(find.byType(TextField), '12345'); await t.tap(find.text('Sign in')); await t.pump();
+    expect(find.textContaining('Enter a Kenyan mobile number'), findsOneWidget);
+    expect(asked, 0);
+    await t.enterText(find.byType(TextField), '0712345678'); await t.tap(find.text('Sign in')); await t.pump(); await t.pump(const Duration(milliseconds: 400));
+    expect(asked, 1);
+    expect(find.textContaining('+254 712 345 678', findRichText: true), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('starting offline offers a retry and does not sign out', (t) async {
+    phone(t);
+    final s = stateWith({'POST /v1/auth/refresh': (_) => throw const SocketException('x')});
+    await t.pumpWidget(WashOutApp(state: s)); await t.pump(); await t.pump(const Duration(milliseconds: 400));
+    expect(find.text("You're offline"), findsOneWidget);
+    expect(await s.api.hasSession(), true);
+  });
+  testWidgets('home shows empty, then error and offline states', (t) async {
+    phone(t);
+    Object mode = {'items': []};
+    final s = stateWith({'GET /v1/providers': (_) => mode is Exception ? throw mode : mode});
+    await t.pumpWidget(WashOutApp(state: s)); await t.pumpAndSettle();
+    expect(find.text('No car washes here yet'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    mode = reply({'error': {'code': 'SERVER_ERROR', 'message': 'Something went wrong.'}}, 500);
+    await t.pumpWidget(WashOutApp(state: stateWith({'GET /v1/providers': (_) => mode}))); await t.pumpAndSettle();
+    expect(find.text("Couldn't load this"), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(WashOutApp(state: stateWith({'GET /v1/providers': (_) => throw const SocketException('x')}))); await t.pumpAndSettle();
+    expect(find.text("You're offline"), findsOneWidget);
+  });
+  testWidgets('Book wash unlocks only with a service and time, and a lost slot sends the customer back', (t) async {
+    phone(t);
+    final keys = <String>[];
+    var attempts = 0;
+    final s = stateWith({
+      'GET /v1/providers/p1': (_) => provider, 'GET /v1/vehicles': (_) => {'items': [vehicle]},
+      'GET /v1/providers/p1/slots': (_) => {'slots': [{'startsAt': '2027-01-04T05:00:00.000Z', 'available': true}, {'startsAt': '2027-01-04T05:30:00.000Z', 'available': false}]},
+      'POST /v1/bookings': (r) {
+        keys.add((jsonDecode(r.body) as Json)['requestKey'] as String);
+        if (++attempts == 1) throw const SocketException('dropped');
+        return reply({'error': {'code': 'SLOT_UNAVAILABLE', 'message': 'That time was just taken. Please choose another.'}}, 409);
+      },
+    });
+    await t.pumpWidget(host(s, const ProviderScreen(id: 'p1'))); await t.pumpAndSettle();
+    WashButton button() => t.widget(find.widgetWithText(WashButton, 'Book wash'));
+    expect(button().onPressed, null);
+    await t.ensureVisible(find.text('Exterior wash')); await t.pumpAndSettle();
+    await t.tap(find.text('Exterior wash')); await t.pumpAndSettle();
+    expect(button().onPressed, null);
+    await t.scrollUntilVisible(find.text('8:00 AM'), 100, scrollable: find.byType(Scrollable).first); await t.pumpAndSettle();
+    await t.tap(find.text('8:30 AM'), warnIfMissed: false); await t.pumpAndSettle();
+    expect(button().onPressed, null, reason: 'full times cannot be chosen');
+    await t.tap(find.text('8:00 AM')); await t.pumpAndSettle();
+    await t.tap(find.text('Book wash')); await t.pumpAndSettle();
+    expect(find.text('Review booking'), findsOneWidget);
+    Future<void> swipe(double dx) async { await t.drag(find.byIcon(I.forward), Offset(dx, 0)); await t.pumpAndSettle(); }
+    await swipe(80);
+    expect(attempts, 0, reason: 'a short swipe must not book');
+    await swipe(400);
+    expect(find.textContaining("You're offline"), findsOneWidget);
+    await swipe(400);
+    expect(keys.toSet().length, 1, reason: 'a retry must reuse its key');
+    expect(find.text('Update booking'), findsOneWidget);
+  });
+  testWidgets('swipe button works as a normal button for screen readers', (t) async {
+    phone(t);
+    final h = t.ensureSemantics();
+    var n = 0;
+    await t.pumpWidget(host(stateWith({}), Scaffold(body: SwipeButton('Swipe to book wash', action: 'Book wash', icon: I.forward, onConfirm: () => n++))));
+    t.semantics.tap(find.semantics.byLabel('Book wash')); await t.pumpAndSettle();
+    expect(n, 1);
+    h.dispose();
+  });
+  testWidgets('reduced motion shows text at once and stops the loader', (t) async {
+    phone(t);
+    await t.pumpWidget(host(stateWith({}), Scaffold(body: Column(children: [RevealText('Hello there', style: buildTheme().textTheme.bodyLarge!), const WashLoader()]))));
+    expect(t.hasRunningAnimations, false);
+    expect(find.text('Hello there'), findsOneWidget);
+  });
+  testWidgets('timeline shows optional steps only when they happened', (t) async {
+    phone(t);
+    Future<void> show(Json b) => t.pumpWidget(host(stateWith({}), Scaffold(body: SingleChildScrollView(child: StatusTimeline(Booking(b))))));
+    await show(booking('washing', path: ['confirmed', 'vehicle_received', 'washing']));
+    expect(find.text('Now'), findsOneWidget);
+    expect(find.text('Quality check'), findsNothing);
+    expect(find.text('Collected'), findsOneWidget);
+    await show(booking('cancelled', path: ['confirmed', 'cancelled'])); await t.pumpAndSettle();
+    expect(find.text('Cancelled'), findsOneWidget);
+    expect(find.text('Washing'), findsNothing);
+  });
+  testWidgets('screens fit a small phone with double-size text', (t) async {
+    phone(t, const Size(320, 640));
+    final s = stateWith({'GET /v1/providers': (_) => {'items': [provider]}, 'GET /v1/providers/p1': (_) => provider, 'GET /v1/vehicles': (_) => {'items': [vehicle]},
+      'GET /v1/bookings': (_) => {'items': [booking('confirmed', path: ['confirmed'], change: true)]}, 'GET /v1/bookings/b1': (_) => booking('confirmed', path: ['confirmed'], change: true)});
+    t.platformDispatcher.textScaleFactorTestValue = 2; addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await t.pumpWidget(WashOutApp(state: s)); await t.pumpAndSettle();
+    expect(t.takeException(), null);
+    for (final w in [const ProviderScreen(id: 'p1'), const BookingsScreen(), const BookingScreen(id: 'b1')]) {
+      await t.pumpWidget(host(s, w, scale: 2)); await t.pumpAndSettle();
+      expect(t.takeException(), null, reason: '$w');
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('buttons are at least 48dp and labelled', (t) async {
+    phone(t);
+    final h = t.ensureSemantics();
+    await t.pumpWidget(WashOutApp(state: stateWith({'GET /v1/providers': (_) => {'items': [provider]}}))); await t.pumpAndSettle();
+    await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+    h.dispose();
+  });
+  testWidgets('email sign-up sends nothing until the form is right, then asks for a phone', (t) async {
+    phone(t);
+    final sent = <Json>[];
+    final s = stateWith({
+      'POST /v1/auth/email/sign-up': (_) => {'resendAfterSeconds': 60},
+      'POST /v1/auth/email/sign-up/verify': (r) { sent.add(jsonDecode(r.body) as Json); return {'accessToken': 'a', 'refreshToken': 'r', 'user': {'phone': null, 'email': 'asha@example.com', 'fullName': 'Asha'}}; },
+    }, token: null);
+    Future<void> wait() async { for (var i = 0; i < 6; i++) { await t.pump(const Duration(milliseconds: 200)); } }
+    Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pump(); await t.tap(f); await wait(); }
+    await t.pumpWidget(WashOutApp(state: s)); await wait();
+    await tap(find.textContaining('New to WashOut?', findRichText: true));
+    expect(find.byType(TextField), findsNWidgets(2), reason: 'no password for a phone number');
+    await t.enterText(find.byType(TextField).at(0), 'Asha'); await t.enterText(find.byType(TextField).at(1), 'asha@example.com'); await wait(); await t.enterText(find.byType(TextField).at(2), 'short');
+    await tap(find.byType(Checkbox)); await tap(find.text('Create account').last);
+    expect(find.textContaining('at least 8 characters'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(2), 'clean car 42'); await tap(find.text('Create account').last);
+    await t.enterText(find.byType(TextField).last, '123456'); await wait();
+    expect(sent.single['code'], '123456');
+    expect(find.text('Add your phone number'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('Google: closing the picker does nothing; a new customer confirms name and privacy, then adds a phone', (t) async {
+    phone(t);
+    final google = FakeGoogle(null), sent = <Json>[];
+    Json user(String? name) => {'phone': null, 'email': 'asha@example.com', 'fullName': name, 'suggestedName': 'Asha Wanjiru'};
+    final s = stateWith({
+      'POST /v1/auth/google': (r) { sent.add(jsonDecode(r.body) as Json); return {'accessToken': 'a', 'refreshToken': 'r', 'user': user(null)}; },
+      'PUT /v1/me': (r) { sent.add(jsonDecode(r.body) as Json); return user('Asha Wanjiru'); },
+    }, token: null, google: google);
+    Future<void> wait() async { for (var i = 0; i < 6; i++) { await t.pump(const Duration(milliseconds: 200)); } }
+    Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pump(); await t.tap(f); await wait(); }
+    await t.pumpWidget(WashOutApp(state: s)); await wait();
+    await tap(find.text('Continue with Google'));
+    expect((s.stage, sent.length), (AuthStage.signedOut, 0));
+    google.token = 'from-google';
+    await tap(find.text('Continue with Google'));
+    expect(find.text('Asha Wanjiru'), findsOneWidget);
+    await tap(find.text('Save name'));
+    expect(find.textContaining('Accept the privacy notice'), findsOneWidget);
+    await tap(find.byType(Checkbox)); await tap(find.text('Save name'));
+    expect(sent, [{'idToken': 'from-google'}, {'fullName': 'Asha Wanjiru', 'acceptPrivacy': true}]);
+    expect(find.text('Add your phone number'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('forgot password signs in with the new password', (t) async {
+    phone(t);
+    Json? sent;
+    final s = stateWith({
+      'POST /v1/auth/recovery/request': (_) => {'resendAfterSeconds': 60},
+      'POST /v1/auth/recovery/password': (r) { sent = jsonDecode(r.body) as Json; return {'accessToken': 'a', 'refreshToken': 'r', 'user': {'phone': '+254712345678', 'email': 'asha@example.com', 'fullName': 'Asha'}}; },
+    }, token: null);
+    Future<void> wait() async { for (var i = 0; i < 6; i++) { await t.pump(const Duration(milliseconds: 200)); } }
+    Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pump(); await t.tap(f); await wait(); }
+    await t.pumpWidget(WashOutApp(state: s)); await wait();
+    await tap(find.textContaining("Can't sign in?", findRichText: true)); expect(find.text('Recover your account'), findsOneWidget);
+    await tap(find.text('I forgot my password'));
+    await t.enterText(find.byType(TextField).last, 'asha@example.com'); await tap(find.text('Send code'));
+    await t.enterText(find.byType(TextField).at(0), '123456'); await wait();
+    await t.enterText(find.byType(TextField).last, 'a new password 7'); await tap(find.text('Save password'));
+    expect(sent, {'email': 'asha@example.com', 'code': '123456', 'password': 'a new password 7'});
+    expect(s.stage, AuthStage.signedIn);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('fingerprint: nothing loads until the phone agrees, and another way out exists', (t) async {
+    phone(t);
+    var loads = 0;
+    final unlock = FakeUnlock(has: true, result: UnlockResult.cancelled), store = MemoryStore('refresh')..choice = 'on';
+    final s = stateWith({'GET /v1/me': (_) { loads++; return {'phone': '+254712345678', 'fullName': 'Asha'}; }}, store: store, unlock: unlock);
+    await t.pumpWidget(WashOutApp(state: s)); await t.pumpAndSettle();
+    expect((s.stage, loads), (AuthStage.locked, 0));
+    unlock.result = UnlockResult.unavailable;
+    await t.tap(find.text('Use fingerprint')); await t.pumpAndSettle();
+    expect(find.textContaining('not working on this phone'), findsOneWidget);
+    unlock.result = UnlockResult.ok;
+    await t.tap(find.text('Use fingerprint')); await t.pumpAndSettle();
+    expect((s.stage, loads), (AuthStage.signedIn, 1));
+    s.lock(); unlock.result = UnlockResult.cancelled; await t.pumpAndSettle();
+    await t.tap(find.textContaining('Sign in another way', findRichText: true)); await t.pumpAndSettle();
+    expect((s.stage, store.token, store.choice), (AuthStage.signedOut, null, null));
+  });
+  test('fingerprint is offered once, and only when the phone has one', () async {
+    final store = MemoryStore('refresh'), none = stateWith({}, unlock: FakeUnlock());
+    await none.start();
+    expect(none.stage, AuthStage.signedIn);
+    final s = stateWith({}, store: store, unlock: FakeUnlock(has: true));
+    await s.start();
+    expect(s.stage, AuthStage.offerUnlock);
+    await s.skipUnlock();
+    final again = stateWith({}, store: store, unlock: FakeUnlock(has: true));
+    await again.start();
+    expect(again.stage, AuthStage.signedIn);
+  });
+  testWidgets('sign-in screens fit a small phone with large text', (t) async {
+    phone(t, const Size(320, 640));
+    final s = stateWith({}, token: null, google: FakeGoogle(null));
+    for (final w in [const SignInScreen(), const SignInScreen(start: 'a@b.co'), const SignInScreen(create: true, start: 'a@b.co'), const RecoveryScreen(), const RecoveryEmailScreen(password: true),
+        const LockScreen(), const OfferUnlockScreen(), const AddPhoneScreen(), const ChangeContactScreen(email: true), const AccountScreen(),
+        PaymentScreen(Booking(booking('confirmed'))), PaymentOverviewScreen(Booking(booking('confirmed')), PayWith.card)]) {
+      await t.pumpWidget(host(s, w, scale: 1.6)); await t.pump(const Duration(milliseconds: 500));
+      expect(t.takeException(), null, reason: '$w');
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+}

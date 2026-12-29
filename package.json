@@ -1,0 +1,15 @@
+{
+  "name": "washout",
+  "private": true,
+  "workspaces": ["api", "packages/*", "apps/business", "apps/admin"],
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "tokens": "node packages/tokens/build.mjs",
+    "migrate": "npm run migrate -w api",
+    "seed": "npm run seed -w api",
+    "api": "npm run dev -w api",
+    "business": "npm run dev -w @washout/business",
+    "business:screens": "npm run screens -w @washout/business",
+    "test:api": "npm test -w api"
+  }
+}

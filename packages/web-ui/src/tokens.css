@@ -1,0 +1,46 @@
+/* Generated from packages/tokens/tokens.json. */
+:root {
+  --color-primary: #FF8500;
+  --color-primary-pressed: #E67600;
+  --color-primary-soft: #FFE9CF;
+  --color-on-primary: #00143B;
+  --color-navy: #02214D;
+  --color-navy-deep: #021229;
+  --color-heading: #00143B;
+  --color-secondary: #43496B;
+  --color-background: #F9FAFE;
+  --color-card: #FFFFFF;
+  --color-soft: #EAEEFA;
+  --color-border: #DCE3F2;
+  --color-field-border: #7A83A3;
+  --color-disabled: #E4E8F4;
+  --color-on-disabled: #5C6485;
+  --color-success: #04AD48;
+  --color-success-text: #1B7F29;
+  --color-success-soft: #E8F8E7;
+  --color-progress: #1462CE;
+  --color-progress-soft: #DDEEFF;
+  --color-danger: #A4090F;
+  --color-danger-soft: #FDECEC;
+  --color-warning-text: #7A4100;
+  --color-warning-soft: #FFF1DE;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-xxl: 40px;
+  --radius-field: 12px;
+  --radius-card: 16px;
+  --radius-pill: 999px;
+  --size-touch: 48px;
+  --size-button: 56px;
+  --font-display: 1.75rem;
+  --font-title: 1.25rem;
+  --font-body: 1rem;
+  --font-label: 0.875rem;
+  --font-caption: 0.75rem;
+  --motion-press: 150ms;
+  --motion-state: 200ms;
+  --motion-screen: 300ms;
+}
