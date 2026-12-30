@@ -15,7 +15,7 @@ Needs Docker, Node 24 or later, Flutter and an Android emulator.
 
 ```sh
 npm install
-npm run db:up      # PostgreSQL on 5442, Redis on 6389
+npm run db:up      # PostgreSQL on 5442
 npm run migrate
 npm run seed       # optional sample car washes, development only
 npm run api        # http://localhost:4000
@@ -32,10 +32,10 @@ flutter run
 npm run business   # http://localhost:5174, needs the API running
 ```
 
-No real SMS is sent. Sign-in codes are printed in the API log.
+By default no real SMS is sent and sign-in codes are printed in the API log.
 
-The app calls `http://10.0.2.2:4000`, which is this computer as seen from the emulator.
-Use `--dart-define=API_URL=...` for another server, and `--dart-define=MAP_TILE_URL=...`
+The app calls the live API, `https://api.aventorgo.xyz`, so sign-in codes are real SMS and bookings are real.
+For the API on this computer, run it with `--dart-define=API_URL=http://10.0.2.2:4000` (the emulator's name for this computer). Use `--dart-define=MAP_TILE_URL=...`
 to turn on the map view once there is a map provider.
 
 ## Test it
@@ -61,7 +61,8 @@ Better Auth (`api/src/lib/betterAuth.ts`) owns accounts, sessions, passwords and
 - Phone: 6-digit code by SMS. Email: code to confirm the address, then a password. Every customer needs a verified phone before booking.
 - Recovery: a code to a saved email either signs in (lost number) or sets a new password.
 - Fingerprint: opens the session already saved on the phone. The check is done by the phone.
-- `SMS_PROVIDER` and `EMAIL_PROVIDER` only support `console` (codes appear in the API log). Real providers are needed before a pilot.
+- `SMS_PROVIDER=console` prints texts in the API log. `mobilesasa` sends real, paid SMS through Mobile Sasa (`api/src/lib/sms.ts`) and needs `MOBILESASA_API_TOKEN` and an approved `MOBILESASA_SENDER_ID`. It covers sign-in codes, booking updates, team invites and review results. Refusals, such as no balance, are in the API log.
+- `EMAIL_PROVIDER=console` prints emails in the API log. `resend` sends real email through Resend (`api/src/lib/email.ts`) and needs `RESEND_API_KEY` and `EMAIL_FROM`, on a domain verified in Resend. Production does not start with either provider set to `console`.
 - `BETTER_AUTH_API_KEY` turns on the Better Auth dashboard (`@better-auth/infra`). It sends account and sign-in data to dash.better-auth.com, so it is off until set.
 
 Payment and check-in are Release 2 previews. Show them with `--dart-define=PREVIEW_RELEASE_2=true`.
@@ -86,6 +87,16 @@ npm run review -w api -- "Business name" info_requested "What to change"
 
 The API enforces these in `api/src/modules/staff.ts`. The portal only hides what a role cannot do.
 
-In production, serve `apps/business/dist` (from `npm run build -w @washout/business`) and send `/v1` and `/media` on the same address to the API, over HTTPS. All other paths return `index.html`. The sign-in cookie depends on the shared address. For Google sign-in set `VITE_GOOGLE_CLIENT_ID` (see `apps/business/.env.example`) and the same ID in the API's `GOOGLE_CLIENT_IDS`.
+In production, a Cloudflare Worker (`apps/business/worker`, `wrangler.jsonc`) serves the built portal and passes `/v1` to the API, because the sign-in cookie depends on one shared address. Publish with `npm run deploy -w @washout/business`. Its `PROXY_SECRET` must match the API's: the Worker uses it to pass on each person's real address for the sign-in limits. For Google sign-in set `VITE_GOOGLE_CLIENT_ID` (see `apps/business/.env.example`) and the same ID in the API's `GOOGLE_CLIENT_IDS`.
 
 Pictures go to Cloudflare R2 when the five `R2_` values in `api/.env` are set, otherwise to `api/uploads/`.
+
+## Hosting the API on Neon
+
+`neon.ts` describes the API as a Neon Function in the same project and region as the live database. `api/src/function.ts` is its entry; `api/src/lib/fetchHandler.ts` lets the Express app run there unchanged.
+
+- `neon deploy --project-id frosty-salad-82858246 --branch production --env api/.env --no-env-pull` publishes to the live project. It reads the values listed in `neon.ts` from that file and stops if one is missing. Without `--no-env-pull` it also writes to local env files.
+- `NEON_DATABASE_URL` must be the pooled address of the `washout` database. Neon's own `DATABASE_URL` points to `neondb`, which is empty.
+- Deploying does not run migrations. Run them first, using the address without `-pooler`, because the script holds a lock.
+- `TRUST_PROXY` is 1: Neon adds the caller's real address last. Check it again after adding a custom domain or proxy: if it is wrong, all customers share the per-address limits, or callers can fake their address.
+- `TEST_FETCH=1 npm run test:api` runs the API tests through the same adapter the function uses.

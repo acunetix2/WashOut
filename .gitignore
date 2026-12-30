@@ -16,3 +16,6 @@ local.properties
 .cursor/
 .kiro/
 .github/
+.wrangler/
+.dev.vars*
+.neon

@@ -11,7 +11,7 @@ const root = new URL('../../../', import.meta.url), api = new URL('api/', root);
 const pg = createRequire(new URL('package.json', api))('pg');
 const out = new URL('screenshots/business/', root), base = 'postgres://washout:washout_local@127.0.0.1:5442/washout', name = `washout_portal_${randomBytes(4).toString('hex')}`;
 const url = base.replace(/washout$/, name), PORT = 4123, origin = `http://127.0.0.1:${PORT}`;
-const problems = [], env = { ...process.env, NODE_ENV: 'development', DATABASE_URL: url, REDIS_URL: 'redis://127.0.0.1:6389/2', AUTH_SECRET: randomBytes(32).toString('hex'), PORT: String(PORT), PUBLIC_URL: origin, SMS_PROVIDER: 'console', EMAIL_PROVIDER: 'console', BETTER_AUTH_API_KEY: '' };
+const problems = [], env = { ...process.env, NODE_ENV: 'development', DATABASE_URL: url, AUTH_SECRET: randomBytes(32).toString('hex'), PORT: String(PORT), PUBLIC_URL: origin, SMS_PROVIDER: 'console', EMAIL_PROVIDER: 'console', BETTER_AUTH_API_KEY: '' };
 const run = (...a) => new Promise((ok, no) => { let t = ''; const p = spawn(process.execPath, a, { cwd: api, env }); p.stdout.on('data', (d) => { t += d; }); p.stderr.on('data', (d) => { t += d; }); p.on('exit', (c) => (c ? no(new Error(t)) : ok(t))); });
 const wait = async (f, what) => { for (let i = 0; i < 150; i++) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } throw new Error(`timed out: ${what}`); };
 
@@ -22,7 +22,6 @@ try {
   await mkdir(out, { recursive: true });
   await run('src/db/migrate.ts');
   db = new pg.Client({ connectionString: url }); await db.connect();
-  await db.query(`INSERT INTO vehicle_categories (name, sort) VALUES ('Saloon',0),('SUV',1),('Pickup',2)`);
   server = spawn(process.execPath, ['src/server.ts'], { cwd: api, env });
   server.stdout.on('data', (d) => { log += d; }); server.stderr.on('data', (d) => { log += d; });
   await wait(() => fetch(`${origin}/health`).then((r) => r.ok, () => false), 'API');

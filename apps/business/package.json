@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "deploy": "npm run build && npx wrangler@4.159.0 deploy",
     "typecheck": "tsc --noEmit",
     "screens": "node tool/screens.mjs"
   },
