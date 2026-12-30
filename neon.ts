@@ -26,7 +26,7 @@ export default defineConfig({
         MOBILESASA_SENDER_ID: required('MOBILESASA_SENDER_ID'),
         EMAIL_PROVIDER: 'resend',
         RESEND_API_KEY: required('RESEND_API_KEY'),
-        EMAIL_FROM: required('EMAIL_FROM'),
+        EMAIL_FROM: 'WashOut <updates@washout.aventorgo.xyz>',
         R2_ACCOUNT_ID: required('R2_ACCOUNT_ID'),
         R2_ACCESS_KEY_ID: required('R2_ACCESS_KEY_ID'),
         R2_SECRET_ACCESS_KEY: required('R2_SECRET_ACCESS_KEY'),

@@ -1,8 +1,9 @@
 import type { Pool, PoolClient } from 'pg';
+import { type Mail, render } from './emailTemplate.ts';
 import type { Storage } from './storage.ts';
 
 export type SmsSender = (phone: string, text: string) => Promise<void>;
-export type EmailSender = (to: string, subject: string, text: string) => Promise<void>;
+export type EmailSender = (to: string, subject: string, text: string, html?: string) => Promise<void>;
 export interface Deps {
   pool: Pool;
   sms: SmsSender;
@@ -27,6 +28,11 @@ export interface Deps {
   background?: (work: Promise<unknown>) => void;
   /** Tests: no error output for expected failures. */
   quiet?: boolean;
+}
+/** Sends one of the emails in emailTemplate.ts. */
+export function sendMail(deps: Pick<Deps, 'email' | 'supportPhone' | 'now'>, to: string, mail: Mail) {
+  const { subject, text, html } = render(mail, { to, supportPhone: deps.supportPhone, year: deps.now().getFullYear() });
+  return deps.email(to, subject, text, html);
 }
 export type Db = Pool | PoolClient;
 

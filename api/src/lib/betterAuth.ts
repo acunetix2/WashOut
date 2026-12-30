@@ -2,7 +2,8 @@ import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { dash } from '@better-auth/infra';
 import { betterAuth } from 'better-auth';
 import { bearer, emailOTP, phoneNumber } from 'better-auth/plugins';
-import type { Deps } from './context.ts';
+import { type Deps, sendMail } from './context.ts';
+import { codeMail } from './emailTemplate.ts';
 
 export const CODE_MINUTES = 5;
 const CODE_ATTEMPTS = 5;
@@ -31,12 +32,6 @@ async function usePhoneCode(deps: Deps, phone: string, code: string) {
   const used = await deps.pool.query('UPDATE otp_codes SET consumed_at = $2 WHERE id = $1 AND consumed_at IS NULL', [rows[0].id, deps.now()]);
   return used.rowCount === 1;
 }
-
-const EMAILS: Record<string, [subject: string, text: string]> = {
-  'sign-in': ['Your WashOut code', 'Use this code to continue in WashOut.'],
-  'forget-password': ['Reset your WashOut password', 'Use this code to choose a new password.'],
-  'change-email': ['Confirm your email for WashOut', 'Use this code to add this email to your WashOut account.'],
-};
 
 const dates = { createdAt: 'created_at', updatedAt: 'updated_at' };
 
@@ -82,10 +77,7 @@ export function createAuth(deps: Deps) {
       emailOTP({
         otpLength: 6, expiresIn: CODE_MINUTES * 60, allowedAttempts: CODE_ATTEMPTS, changeEmail: { enabled: true },
         storeOTP: { hash: async (code) => keyedHash(deps, code) },
-        sendVerificationOTP: async ({ email, otp, type }) => {
-          const [subject, text] = EMAILS[type] ?? EMAILS['sign-in']!;
-          await deps.email(email, subject, `${text}\n\nYour WashOut code is ${otp}. It expires in ${CODE_MINUTES} minutes. Do not share it.\n\nIf you did not ask for this, ignore this email.`);
-        },
+        sendVerificationOTP: ({ email, otp, type }) => sendMail(deps, email, codeMail(type, otp, CODE_MINUTES)),
       }),
       // Sends sign-in events and account data to dash.better-auth.com, so it stays off until a key is set.
       ...(deps.betterAuthApiKey ? [dash({ apiKey: deps.betterAuthApiKey })] : []),

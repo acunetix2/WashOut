@@ -5,7 +5,8 @@ import { SignJWT, decodeJwt, jwtVerify } from 'jose';
 import { z } from 'zod';
 import { type Auth, PASSWORD_MAX, PASSWORD_MIN, PLACEHOLDER_EMAIL, SESSION_DAYS, keyedHash } from '../lib/betterAuth.ts';
 import type { Db, Deps } from '../lib/context.ts';
-import { inTransaction } from '../lib/context.ts';
+import { inTransaction, sendMail } from '../lib/context.ts';
+import { alreadyJoinedMail, emailChangedMail } from '../lib/emailTemplate.ts';
 import { ApiError } from '../lib/errors.ts';
 import { phoneSchema } from '../lib/phone.ts';
 import { rateLimit } from '../lib/rateLimit.ts';
@@ -173,7 +174,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
     await limitCodes(req, email);
     later((async () => {
       if (await emailInUse(email)) {
-        await deps.email(email, 'You already have a WashOut account', 'Someone tried to create a WashOut account with this email, but you already have one.\n\nSign in with it, or choose "Forgot password" to set a new password.');
+        await sendMail(deps, email, alreadyJoinedMail);
       } else await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } });
     })());
     res.json({ email, resendAfterSeconds: RESEND_SECONDS });
@@ -334,7 +335,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
     await limitTries(req);
     const before = await getMe(deps.pool, userOf(req).id);
     await ask(auth.api.changeEmailEmailOTP({ body: { newEmail: email, otp: code }, headers: await sessionHeaders(req) }), wrongCode);
-    if (before.email) later(deps.email(before.email, 'Your WashOut email was changed', 'Your WashOut email was changed. If this was not you, contact support.'));
+    if (before.email) later(sendMail(deps, before.email, emailChangedMail));
     res.json(await getMe(deps.pool, before.id));
   });
   return r;
