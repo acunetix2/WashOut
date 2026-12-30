@@ -61,8 +61,8 @@ try {
   await page.getByRole('link', { name: "Can't sign in?" }).click(); await heading("Can't sign in?"); await snap('02-recover');
   await click('Back'); await page.getByRole('link', { name: 'Create account' }).click();
   await fill('Your name', 'Amina Otieno'); await fill('Phone number or email', phone.replace('+254', '0')); await click('Create account');
-  await page.getByText('Please accept the privacy notice').waitFor(); await snap('03-create-account');
-  await page.getByText('I accept the privacy notice').click(); await click('Create account'); await heading('Check your phone'); await snap('04-code');
+  await page.getByText('Please agree to the terms').waitFor(); await snap('03-create-account');
+  await page.getByRole('checkbox').check(); await click('Create account'); await heading('Check your phone'); await snap('04-code');
   await fill('6-digit code', await codeFor(phone)); await heading('Put your car wash on WashOut'); await snap('05-start');
 
   // Registration
@@ -139,7 +139,7 @@ try {
 
   // A wash-bay worker accepts the invite and must not see customer contacts or owner pages
   const other = await browser.newContext({ viewport: small, baseURL: 'http://localhost:5199' }), w = await other.newPage(); w.setDefaultTimeout(10_000);
-  await w.goto('/create-account'); await w.getByLabel('Your name').fill('Kevin Mwangi'); await w.getByLabel('Phone number or email').fill(staff); await w.getByText('I accept the privacy notice').click(); await w.getByRole('button', { name: 'Create account' }).click();
+  await w.goto('/create-account'); await w.getByLabel('Your name').fill('Kevin Mwangi'); await w.getByLabel('Phone number or email').fill(staff); await w.getByRole('checkbox').check(); await w.getByRole('button', { name: 'Create account' }).click();
   await w.getByLabel('6-digit code').fill(await codeFor(staff)); await w.getByRole('button', { name: 'Join' }).click(); await w.getByRole('heading', { name: 'Today' }).waitFor(); await w.getByRole('button', { name: /^Here/ }).click(); await w.waitForTimeout(500);
   await w.screenshot({ path: new URL('33-wash-bay-phone.png', out).pathname.replace(/^\/(\w:)/, '$1') }); shots++;
   if (await w.getByRole('button', { name: 'Add walk-in' }).count() || await w.getByRole('link', { name: 'Reports' }).count()) problems.push('wash bay sees desk or owner controls');

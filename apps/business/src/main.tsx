@@ -9,6 +9,7 @@ import { ApiError, get } from './api.ts';
 import { BusinessContext, useMine } from './business.tsx';
 import { SessionProvider, useSession } from './session.tsx';
 import { CreateAccount, FinishAccount, Recover, SignIn } from './screens/auth.tsx';
+import { LegalLinks, Privacy, Terms } from './screens/legal.tsx';
 import { Account, Details, Locations, Reports, Services, Team } from './screens/manage.tsx';
 import { Invites, Setup, Start } from './screens/setup.tsx';
 import { Bookings, Today } from './screens/work.tsx';
@@ -70,6 +71,7 @@ function Shell() {
               <Route path="*" element={<Navigate to={running ? '/today' : '/setup'} replace />} />
             </Routes></div></BusinessContext>)}</Load></>}</Load>
           {starting && <SignOutLine />}
+          <LegalLinks />
         </div>
       </main>
       {!starting && b && <nav className="bottom" aria-label="Main">{phoneItems.map((i) => <Tab key={i.to} i={i} />)}{items.length > 5 && <button type="button" onClick={() => setMore(true)}><DotsThree size={24} weight="bold" aria-hidden /><span>More</span></button>}</nav>}
@@ -81,6 +83,8 @@ function SignOutLine() { const { signOut, me } = useSession(); return <p classNa
 
 function App() {
   const { stage, me, start } = useSession(), at = useLocation();
+  if (at.pathname === '/terms') return <Terms />;
+  if (at.pathname === '/privacy') return <Privacy />;
   if (stage === 'starting') return <div className="splash"><Logo light suffix /><Loader label="Opening WashOut" /></div>;
   if (stage === 'offline') return <div className="splash"><Empty icon={WifiSlash} title="Can't reach WashOut" action={<Button onClick={start}>Try again</Button>}>Check your connection. You're still signed in.</Empty></div>;
   if (stage === 'signedOut') {

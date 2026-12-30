@@ -59,6 +59,19 @@ export function Field({ label, hint, error, onText, unit, ...p }: FieldProps & I
     </Wrap>
   );
 }
+/** Six boxes drawn over one real input, so pasting, SMS autofill and screen readers work as for any field. */
+export function CodeField({ label, hint, error, value, onText, busy }: FieldProps & { value: string; onText: (v: string) => void; busy?: boolean }) {
+  const id = useId(), now = Math.min(value.length, 5);
+  return (
+    <Wrap {...{ label, hint, error, id }}>
+      <div className="code">
+        {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} aria-hidden className={i === now ? 'now' : undefined}>{value[i]}</span>)}
+        <input {...described(id, { label, hint, error })} value={value} readOnly={busy} autoFocus inputMode="numeric" autoComplete="one-time-code" onChange={(e) => onText(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          onSelect={(e) => { const t = e.currentTarget, end = t.value.length; if (t.selectionStart === t.selectionEnd && t.selectionEnd !== end) t.setSelectionRange(end, end); }} />
+      </div>
+    </Wrap>
+  );
+}
 export function Select({ label, hint, error, onText, children, ...p }: FieldProps & SelectHTMLAttributes<HTMLSelectElement> & { onText: (v: string) => void }) {
   const id = useId();
   return <Wrap {...{ label, hint, error, id }}><select {...p} {...described(id, { label, hint, error })} onChange={(e) => onText(e.target.value)}>{children}</select></Wrap>;

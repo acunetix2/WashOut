@@ -4,7 +4,8 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { ApiError, api, setAccess } from '../api.ts';
 import { phone as showPhone } from '../format.ts';
 import { useSession } from '../session.tsx';
-import { Button, Field, Logo, Problem, Reveal, useSave } from '../ui.tsx';
+import { LegalLinks } from './legal.tsx';
+import { Button, CodeField, Field, Logo, Problem, Reveal, useSave } from '../ui.tsx';
 
 const isEmail = (v: string) => /[a-z@]/i.test(v);
 const submit = (f: () => void) => (e: FormEvent) => { e.preventDefault(); f(); };
@@ -16,7 +17,7 @@ export function AuthLayout({ title, sub, children, back }: { title: string; sub?
       <section className="auth-form"><div className="auth-in" key={title}>
         <div className="auth-logo"><Logo light suffix /></div>
         {back && <button type="button" className="back" onClick={back}><ArrowLeft size={20} weight="bold" aria-hidden /> Back</button>}
-        <h1><Reveal text={title} /></h1>{sub && <p className="sub">{sub}</p>}{children}
+        <h1><Reveal text={title} /></h1>{sub && <p className="sub">{sub}</p>}{children}<LegalLinks />
       </div></section>
     </main>
   );
@@ -29,8 +30,7 @@ function CodeForm({ to, wait, onCode, onResend, action }: { to: string; wait: nu
   const go = (c: string) => save.run(() => onCode(c)).then((ok) => { if (!ok) setCode(''); });
   return (
     <form onSubmit={submit(() => go(code))}>
-      <Field label="6-digit code" hint={`Sent to ${to}`} error={save.error?.message} value={code} autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="code" disabled={save.busy}
-        onText={(v) => { const d = v.replace(/\D/g, ''); setCode(d); if (d.length === 6) go(d); }} />
+      <CodeField label="6-digit code" hint={`Sent to ${to}`} error={save.error?.message} value={code} busy={save.busy} onText={(d) => { setCode(d); if (d.length === 6) go(d); }} />
       <Button type="submit" wide busy={save.busy} disabled={code.length < 6}>{action}</Button>
       <Problem>{again.error?.message}</Problem>
       <Button kind="text" wide busy={again.busy} disabled={left > 0} onClick={() => again.run(async () => { await onResend(); setLeft(60); })}>{left > 0 ? `Send again in ${left}s` : 'Send a new code'}</Button>
@@ -51,7 +51,7 @@ function Google() {
       const g = (window as any).google?.accounts?.id;
       if (!g || !box.current) return;
       g.initialize({ client_id: CLIENT, callback: (r: { credential: string }) => latest.current(r.credential) });
-      g.renderButton(box.current, { type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', width: Math.min(400, box.current.clientWidth) });
+      g.renderButton(box.current, { type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', text: 'continue_with', width: Math.min(400, box.current.clientWidth) });
     };
     if ((window as any).google?.accounts?.id) return draw();
     const s = document.createElement('script');
@@ -92,10 +92,9 @@ export function SignIn() {
   );
 }
 
-const Privacy = ({ on, set, error }: { on: boolean; set: (v: boolean) => void; error?: string }) => (
+const Agree = ({ on, set, error }: { on: boolean; set: (v: boolean) => void; error?: string }) => (
   <div className={`field${error ? ' bad' : ''}`}>
-    <label className="check"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /><span>I accept the privacy notice</span></label>
-    <details><summary>What WashOut stores</summary><p>Your name, phone number and email, to sign you in and show your team who made each change. Your business details, to review your car wash and show it to customers. Your password is stored only as a scrambled copy that cannot be read back.</p></details>
+    <label className="check"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /><span>I agree to the <Link to="/terms" target="_blank">terms and conditions</Link> and the <Link to="/privacy" target="_blank">privacy notice</Link></span></label>
     {error && <p className="error">{error}</p>}
   </div>
 );
@@ -128,14 +127,14 @@ export function CreateAccount() {
         const fields: Record<string, string> = {};
         if (fullName.trim().length < 2) fields.fullName = 'Enter your name.';
         if (email && password.length < 8) fields.password = 'Use at least 8 characters for the password.';
-        if (!ok) fields.acceptPrivacy = 'Please accept the privacy notice to continue.';
+        if (!ok) fields.acceptPrivacy = 'Please agree to the terms and privacy notice to continue.';
         if (Object.keys(fields).length) throw new ApiError(400, 'INVALID_INPUT', 'Check your details.', fields);
         setStep(await send());
       }))}>
         <Field label="Your name" value={fullName} onText={setName} autoComplete="name" autoFocus maxLength={80} error={save.field('fullName')} />
         <Field label="Phone number or email" value={who} onText={setWho} autoComplete="username" error={save.field('phone') ?? save.field('email')} />
         {email && <Field label="Password" type="password" value={password} onText={setPassword} autoComplete="new-password" hint="At least 8 characters" error={save.field('password')} />}
-        <Privacy on={ok} set={setOk} error={save.field('acceptPrivacy')} />
+        <Agree on={ok} set={setOk} error={save.field('acceptPrivacy')} />
         <Problem>{save.message}</Problem>
         <Button type="submit" wide busy={save.busy} disabled={!who.trim()}>Create account</Button>
       </form>
@@ -189,9 +188,9 @@ export function FinishAccount() {
   if (!me.fullName) {
     return (
       <AuthLayout title="What's your name?" sub="Your team sees it next to the changes you make">
-        <form onSubmit={submit(() => save.run(async () => { if (!ok) throw new ApiError(400, 'X', '', { acceptPrivacy: 'Please accept the privacy notice to continue.' }); setMe(await api('PUT', '/me', { fullName, acceptPrivacy: true })); }))}>
+        <form onSubmit={submit(() => save.run(async () => { if (!ok) throw new ApiError(400, 'X', '', { acceptPrivacy: 'Please agree to the terms and privacy notice to continue.' }); setMe(await api('PUT', '/me', { fullName, acceptPrivacy: true })); }))}>
           <Field label="Your name" value={fullName} onText={setName} autoComplete="name" autoFocus maxLength={80} error={save.field('fullName')} />
-          <Privacy on={ok} set={setOk} error={save.field('acceptPrivacy')} /><Problem>{save.message}</Problem>
+          <Agree on={ok} set={setOk} error={save.field('acceptPrivacy')} /><Problem>{save.message}</Problem>
           <Button type="submit" wide busy={save.busy} disabled={!fullName.trim()}>Continue</Button>{out}
         </form>
       </AuthLayout>

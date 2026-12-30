@@ -76,6 +76,7 @@ A business signs up, registers, adds its location, hours, bays, photo, services 
 npm run review -w api                                      # businesses waiting
 npm run review -w api -- "Business name" approved
 npm run review -w api -- "Business name" info_requested "What to change"
+npm run review -w api -- --live                            # the same, on the live site
 ```
 
 | Role | Can do |

@@ -4,8 +4,11 @@ import pg from 'pg';
 import { config, sms } from '../config.ts';
 import { reviewBusiness } from '../modules/admin.ts';
 
-const [name, decision, note] = process.argv.slice(2);
-const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+// Add --live to review businesses on the live site. Without it, this uses the database on this computer.
+const live = process.argv.includes('--live'), [name, decision, note] = process.argv.slice(2).filter((a) => a !== '--live');
+if (live && !process.env.NEON_DATABASE_URL) throw new Error('--live needs NEON_DATABASE_URL in api/.env');
+const pool = new pg.Pool({ connectionString: live ? process.env.NEON_DATABASE_URL : config.DATABASE_URL });
+console.log(live ? 'LIVE database' : 'Database on this computer (add --live for the live site)');
 try {
   if (!name) {
     const { rows } = await pool.query(`SELECT name, phone, status FROM businesses WHERE status = 'submitted' ORDER BY submitted_at`);
