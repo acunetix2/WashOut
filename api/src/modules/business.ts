@@ -40,36 +40,39 @@ const service = z.object({
   prices: z.array(z.object({ locationId: z.uuid(), categoryId: z.uuid(), priceKes: z.number().int().min(1, 'Enter a price.').max(1_000_000) })).max(300),
 });
 
+/** Everything a business has set up, and what is still missing. Its team and the WashOut admin pages both read this. */
+export async function businessSetup(deps: Deps, businessId: string) {
+  const q = async (sql: string) => (await deps.pool.query(sql, [businessId])).rows;
+  const [[b], locations, services] = await Promise.all([
+    q(`SELECT id, name, contact_name AS "contactName", phone, email, description, registration_number AS "registrationNumber", status,
+         review_note AS "reviewNote", last_reviewed_at AS "lastReviewedAt", submitted_at AS "submittedAt", created_at AS "createdAt" FROM businesses WHERE id = $1`),
+    q(`SELECT l.id, l.name, l.area, l.address, l.lat, l.lng, l.active, l.photo_path AS "photoPath", l.confirmation_mode AS "confirmationMode",
+         l.slot_interval_minutes AS "slotIntervalMinutes", l.booking_window_days AS "bookingWindowDays",
+         l.cancel_cutoff_minutes AS "cancelCutoffMinutes", l.reschedule_cutoff_minutes AS "rescheduleCutoffMinutes",
+         coalesce((SELECT json_agg(json_build_object('weekday', weekday, 'opens', to_char(opens,'HH24:MI'), 'closes', to_char(closes,'HH24:MI')) ORDER BY weekday)
+           FROM location_hours WHERE location_id = l.id), '[]') AS hours,
+         coalesce((SELECT json_agg(json_build_object('id', id, 'name', name, 'active', active) ORDER BY name) FROM wash_bays WHERE location_id = l.id), '[]') AS bays
+       FROM business_locations l WHERE l.business_id = $1 ORDER BY l.name`),
+    q(`SELECT s.id, s.kind, s.name, s.inclusions, s.duration_minutes AS "durationMinutes", s.active,
+         coalesce((SELECT json_agg(json_build_object('locationId', location_id, 'categoryId', category_id, 'priceKes', price_kes)) FROM service_prices WHERE service_id = s.id), '[]') AS prices
+       FROM services s WHERE s.business_id = $1 ORDER BY s.sort, s.name`),
+  ]);
+  const missing = [
+    !locations.length && 'location', locations.some((l) => l.active && !l.hours.length) && 'hours',
+    locations.some((l) => l.active && !l.bays.some((x: any) => x.active)) && 'bays', locations.some((l) => l.active && !l.photoPath) && 'photo',
+    !services.some((s) => s.active && s.prices.length) && 'services',
+  ].filter(Boolean);
+  return {
+    ...b, missing, services,
+    locations: locations.map(({ photoPath, ...l }) => ({ ...l, photoUrl: photoPath ? deps.storage.url(photoPath) : null })),
+  };
+}
+
 export function businessRoutes(deps: Deps) {
   const r = Router();
   const auth = requireUser(deps);
 
-  async function setup(businessId: string, role: Role) {
-    const q = async (sql: string) => (await deps.pool.query(sql, [businessId])).rows;
-    const [[b], locations, services] = await Promise.all([
-      q(`SELECT id, name, contact_name AS "contactName", phone, email, description, registration_number AS "registrationNumber", status,
-           review_note AS "reviewNote", last_reviewed_at AS "lastReviewedAt" FROM businesses WHERE id = $1`),
-      q(`SELECT l.id, l.name, l.area, l.address, l.lat, l.lng, l.active, l.photo_path AS "photoPath", l.confirmation_mode AS "confirmationMode",
-           l.slot_interval_minutes AS "slotIntervalMinutes", l.booking_window_days AS "bookingWindowDays",
-           l.cancel_cutoff_minutes AS "cancelCutoffMinutes", l.reschedule_cutoff_minutes AS "rescheduleCutoffMinutes",
-           coalesce((SELECT json_agg(json_build_object('weekday', weekday, 'opens', to_char(opens,'HH24:MI'), 'closes', to_char(closes,'HH24:MI')) ORDER BY weekday)
-             FROM location_hours WHERE location_id = l.id), '[]') AS hours,
-           coalesce((SELECT json_agg(json_build_object('id', id, 'name', name, 'active', active) ORDER BY name) FROM wash_bays WHERE location_id = l.id), '[]') AS bays
-         FROM business_locations l WHERE l.business_id = $1 ORDER BY l.name`),
-      q(`SELECT s.id, s.kind, s.name, s.inclusions, s.duration_minutes AS "durationMinutes", s.active,
-           coalesce((SELECT json_agg(json_build_object('locationId', location_id, 'categoryId', category_id, 'priceKes', price_kes)) FROM service_prices WHERE service_id = s.id), '[]') AS prices
-         FROM services s WHERE s.business_id = $1 ORDER BY s.sort, s.name`),
-    ]);
-    const missing = [
-      !locations.length && 'location', locations.some((l) => l.active && !l.hours.length) && 'hours',
-      locations.some((l) => l.active && !l.bays.some((x: any) => x.active)) && 'bays', locations.some((l) => l.active && !l.photoPath) && 'photo',
-      !services.some((s) => s.active && s.prices.length) && 'services',
-    ].filter(Boolean);
-    return {
-      ...b, role, can: abilities(role), missing, services,
-      locations: locations.map(({ photoPath, ...l }) => ({ ...l, photoUrl: photoPath ? deps.storage.url(photoPath) : null })),
-    };
-  }
+  const setup = async (businessId: string, role: Role) => ({ ...(await businessSetup(deps, businessId)), role, can: abilities(role) });
 
   r.get('/business/me', auth, async (req, res) => {
     const u = userOf(req);

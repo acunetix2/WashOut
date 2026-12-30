@@ -5,10 +5,11 @@ import type { Deps } from '../lib/context.ts';
 import { inTransaction } from '../lib/context.ts';
 import { ApiError, notFound } from '../lib/errors.ts';
 import { requireUser, userOf } from './auth.ts';
+import { businessSetup } from './business.ts';
 
 const DECISIONS = { approved: ['submitted', 'suspended'], info_requested: ['submitted'], rejected: ['submitted'], suspended: ['approved'] } as const;
 
-/** Reviews a business. Used by the admin portal, once built, and by "npm run review" until then. */
+/** Reviews a business and texts it the result. Used by the admin pages and by "npm run review". */
 export async function reviewBusiness(deps: Pick<Deps, 'pool' | 'sms' | 'now'>, actor: string | null, businessId: string, decision: keyof typeof DECISIONS, note: string | null) {
   if (decision !== 'approved' && !note) throw new ApiError(400, 'NOTE_REQUIRED', 'Tell the business why.');
   const b = await inTransaction(deps.pool, async (db) => {
@@ -20,7 +21,21 @@ export async function reviewBusiness(deps: Pick<Deps, 'pool' | 'sms' | 'now'>, a
     return row;
   });
   const text = { approved: 'is approved. Customers can now find and book you.', info_requested: `needs more information: ${note}`, rejected: `was not approved: ${note}`, suspended: `is suspended: ${note}` }[decision];
-  await deps.sms(b.phone, `WashOut: ${b.name} ${text}`).catch(() => {});
+  return deps.sms(b.phone, `WashOut: ${b.name} ${text}`).then(() => true, () => false);
+}
+
+/** What an admin checks before deciding: the whole setup, who owns it and what happened so far. */
+async function forReview(deps: Deps, id: string) {
+  if (!(await deps.pool.query('SELECT 1 FROM businesses WHERE id = $1', [id])).rowCount) throw notFound('Business');
+  const person = `coalesce(p.full_name, nullif(u.name, ''))`;
+  const [business, owner, history] = await Promise.all([
+    businessSetup(deps, id),
+    deps.pool.query(`SELECT ${person} AS name, u.phone FROM business_staff m JOIN users u ON u.id = m.user_id LEFT JOIN customer_profiles p ON p.user_id = u.id
+      WHERE m.business_id = $1 AND m.role = 'owner' AND m.status = 'active' LIMIT 1`, [id]),
+    deps.pool.query(`SELECT substr(a.action, 10) AS action, a.reason, a.created_at AS at, ${person} AS by FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN customer_profiles p ON p.user_id = u.id
+      WHERE a.target_type = 'business' AND a.target_id = $1 AND a.action LIKE 'business.%' ORDER BY a.id DESC LIMIT 100`, [id]),
+  ]);
+  return { ...business, owner: owner.rows[0] ?? null, history: history.rows };
 }
 
 export function adminRoutes(deps: Deps) {
@@ -28,13 +43,21 @@ export function adminRoutes(deps: Deps) {
   const admin: RequestHandler = (req, _res, next) => { if (userOf(req).platformRole !== 'admin') throw notFound('Page'); next(); };
   r.get('/admin/businesses', requireUser(deps), admin, async (req, res) => {
     const { status } = z.object({ status: z.enum(['draft', 'submitted', 'info_requested', 'approved', 'rejected', 'suspended']).default('submitted') }).parse(req.query);
-    res.json({ items: (await deps.pool.query(
-      `SELECT id, name, contact_name AS "contactName", phone, email, registration_number AS "registrationNumber", status, submitted_at AS "submittedAt" FROM businesses WHERE status = $1 ORDER BY submitted_at NULLS LAST LIMIT 200`, [status])).rows });
+    // The longest wait comes first in the review list. Everywhere else the newest does.
+    const [items, counts] = await Promise.all([
+      deps.pool.query(
+        `SELECT id, name, contact_name AS "contactName", phone, status, submitted_at AS "submittedAt", created_at AS "createdAt",
+           (SELECT area FROM business_locations WHERE business_id = b.id ORDER BY name LIMIT 1) AS area
+         FROM businesses b WHERE status = $1 ORDER BY coalesce(submitted_at, created_at) ${status === 'submitted' ? 'ASC' : 'DESC'} LIMIT 200`, [status]),
+      deps.pool.query('SELECT status, count(*)::int AS n FROM businesses GROUP BY status'),
+    ]);
+    res.json({ items: items.rows, counts: Object.fromEntries(counts.rows.map((r) => [r.status, r.n])) });
   });
+  r.get('/admin/businesses/:id', requireUser(deps), admin, async (req, res) => { res.json(await forReview(deps, z.uuid().parse(req.params.id))); });
   r.post('/admin/businesses/:id/review', requireUser(deps), admin, async (req, res) => {
     const b = z.object({ decision: z.enum(['approved', 'info_requested', 'rejected', 'suspended']), note: z.string().trim().min(3).max(500).nullish() }).parse(req.body);
-    await reviewBusiness(deps, userOf(req).id, z.uuid().parse(req.params.id), b.decision, b.note ?? null);
-    res.status(204).end();
+    const id = z.uuid().parse(req.params.id), smsSent = await reviewBusiness(deps, userOf(req).id, id, b.decision, b.note ?? null);
+    res.json({ ...(await forReview(deps, id)), smsSent });
   });
   return r;
 }

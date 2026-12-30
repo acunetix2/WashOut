@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useState } from 'react';
 import { api, get } from '../api.ts';
 import { useBusiness } from '../business.tsx';
-import { ROLES, addDays, dayShort, duration, kes, noon, phone, plural, today } from '../format.ts';
+import { BUSINESS_STATUS, ROLES, addDays, dayShort, duration, kes, noon, phone, plural, today } from '../format.ts';
 import { useSession } from '../session.tsx';
 import type { Location, Report, Role, Staff, Team as TeamData } from '../types.ts';
 import { Button, Choices, Dialog, Empty, Field, Load, Note, Problem, Tabs, useSave, useToast } from '../ui.tsx';
@@ -94,9 +94,8 @@ function Bars({ days }: { days: Report['days'] }) {
   );
 }
 
-const STATE = { draft: ['wait', 'Not sent for review'], submitted: ['wait', 'Being reviewed'], info_requested: ['wait', 'More information needed'], approved: ['good', 'Approved'], rejected: ['bad', 'Not approved'], suspended: ['bad', 'Suspended'] } as const;
 export function Details() {
-  const { business: b, save, can } = useBusiness(), toast = useToast(), cache = useQueryClient(), [tone, label] = STATE[b.status];
+  const { business: b, save, can } = useBusiness(), toast = useToast(), cache = useQueryClient(), [tone, label] = BUSINESS_STATUS[b.status];
   return (
     <>
       <header className="page"><div><h1>Business details</h1><p>{b.lastReviewedAt ? `Last reviewed ${dayShort(b.lastReviewedAt)}` : 'Not reviewed yet'}</p></div><span className={`chip ${tone}`}>{label}</span></header>

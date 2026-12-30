@@ -70,7 +70,18 @@ The M-Pesa logo comes from Wikimedia Commons and is a trademark: get Safaricom's
 
 ## Business portal
 
-A business signs up, registers, adds its location, hours, bays, photo, services and prices, then sends them for review. Customers see it only after approval. Until the admin portal exists, WashOut staff review from the command line:
+A business signs up, registers, adds its location, hours, bays, photo, services and prices, then sends them for review. Customers see it only after approval. WashOut admins review them at `/admin` in the portal. Each decision is sent to the business by SMS and kept in its history.
+
+The first admin is chosen from the command line. They must already have an account with that phone number:
+
+```sh
+npm run admin -w api                                       # who the admins are
+npm run admin -w api -- 0712345678                         # make this person an admin
+npm run admin -w api -- 0712345678 --remove
+npm run admin -w api -- 0712345678 --live                  # the same, on the live site
+```
+
+Reviews also work without a browser:
 
 ```sh
 npm run review -w api                                      # businesses waiting

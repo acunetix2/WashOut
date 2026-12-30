@@ -1,4 +1,4 @@
-import type { Booking, Role, Status } from './types.ts';
+import type { Booking, BusinessStatus, Role, Status } from './types.ts';
 
 // Always Nairobi time, whatever the computer is set to.
 const zone = { timeZone: 'Africa/Nairobi' } as const;
@@ -21,6 +21,9 @@ export const ROLES: Record<Role, [string, string]> = {
   front_desk: ['Front desk', 'Handles bookings, walk-ins and customers'],
   supervisor: ['Supervisor', 'Handles bookings, walk-ins and bays'],
   wash_bay: ['Wash bay', 'Updates washes only. Cannot see customer contacts'],
+};
+export const BUSINESS_STATUS: Record<BusinessStatus, [tone: 'wait' | 'good' | 'bad', label: string]> = {
+  draft: ['wait', 'Not sent for review'], submitted: ['wait', 'Being reviewed'], info_requested: ['wait', 'More information needed'], approved: ['good', 'Approved'], rejected: ['bad', 'Not approved'], suspended: ['bad', 'Suspended'],
 };
 export const STATUS: Record<Status, { label: string; tone: 'wait' | 'progress' | 'good' | 'plain' | 'bad'; action: string }> = {
   pending_confirmation: { label: 'Needs confirmation', tone: 'wait', action: '' },

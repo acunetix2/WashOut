@@ -1,4 +1,4 @@
-export interface Me { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null }
+export interface Me { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean }
 export type Role = 'owner' | 'manager' | 'front_desk' | 'supervisor' | 'wash_bay';
 export type Ability = 'setup' | 'submit' | 'team' | 'reports' | 'desk' | 'assign' | 'work';
 export type BusinessStatus = 'draft' | 'submitted' | 'info_requested' | 'approved' | 'rejected' | 'suspended';
@@ -16,6 +16,9 @@ export interface Business {
   id: string; name: string; contactName: string; phone: string; email: string | null; description: string | null; registrationNumber: string | null;
   status: BusinessStatus; reviewNote: string | null; lastReviewedAt: string | null; role: Role; can: Ability[]; missing: Step[]; locations: Location[]; services: Service[];
 }
+export type Decision = 'approved' | 'info_requested' | 'rejected' | 'suspended';
+export interface AdminList { items: { id: string; name: string; contactName: string; phone: string; area: string | null; submittedAt: string | null; createdAt: string }[]; counts: Partial<Record<BusinessStatus, number>> }
+export interface AdminBusiness extends Omit<Business, 'role' | 'can'> { submittedAt: string | null; createdAt: string; owner: { name: string | null; phone: string | null } | null; history: { action: string; reason: string | null; at: string; by: string | null }[] }
 export interface Mine { businesses: { id: string; name: string; status: BusinessStatus; role: Role }[]; invites: { id: string; role: Role; name: string }[] }
 export type Status = 'pending_confirmation' | 'confirmed' | 'vehicle_received' | 'waiting' | 'washing' | 'quality_inspection' | 'completed' | 'ready_for_collection' | 'collected' | 'cancelled';
 export interface Booking {

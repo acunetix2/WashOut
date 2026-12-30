@@ -187,8 +187,8 @@ WashOut is in development and has not launched yet.
 | :-- | :-- |
 | Finding and booking a car wash | Paying in the app with M-Pesa or card |
 | Following a wash from arrival to collection | Photos of the car's condition at check-in |
-| Business sign-up, review and daily board | A one-time code to release the car |
-| Walk-ins, bays, team roles and reports | An admin portal for the WashOut team |
+| Business sign-up, admin review pages and daily board | A one-time code to release the car |
+| Walk-ins, bays, team roles and reports | More tools for the WashOut team, such as customer support |
 | Phone and email sign-in, and account recovery | Text messages and emails to real customers |
 
 The car washes, people and bookings in these pictures are examples.

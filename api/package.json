@@ -11,6 +11,7 @@
     "migrate": "node --env-file-if-exists=.env src/db/migrate.ts",
     "seed": "node --env-file-if-exists=.env src/db/seed.ts",
     "review": "node --env-file-if-exists=.env src/db/review.ts",
+    "admin": "node --env-file-if-exists=.env src/db/admin.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=4 \"test/*.test.ts\""
   },

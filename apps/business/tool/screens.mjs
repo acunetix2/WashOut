@@ -30,12 +30,15 @@ try {
   vite = await preview({ root: site, logLevel: 'error', preview: { port: 5199, proxy: { '/v1': origin, '/media': origin } } });
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
   const wide = { width: 1360, height: 860 }, small = { width: 390, height: 844 };
-  const ctx = await browser.newContext({ viewport: wide, baseURL: 'http://localhost:5199', deviceScaleFactor: 1 }), page = await ctx.newPage();
+  const ctx = await browser.newContext({ viewport: wide, baseURL: 'http://localhost:5199', deviceScaleFactor: 1 }), page = await ctx.newPage(), first = page;
   page.setDefaultTimeout(10_000);
-  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' && !/401|409|400/.test(m.text())) problems.push(`console: ${m.text().slice(0, 200)}`); });
+  const watch = (p) => {
+    p.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    p.on('console', (m) => { if (m.type() === 'error' && !/401|409|400/.test(m.text())) problems.push(`console: ${m.text().slice(0, 200)}`); });
+  };
+  watch(page);
   /** A picture at desktop and phone size, plus checks for sideways scrolling and small touch targets. */
-  const snap = async (id) => {
+  const snap = async (id, page = first) => {
     for (const [size, tag] of [[wide, ''], [small, '-phone']]) {
       await page.setViewportSize(size); await page.waitForTimeout(450);
       const bad = await page.evaluate(() => {
@@ -88,11 +91,20 @@ try {
   await service('interior', { Saloon: '600', SUV: '800' }, 'Vacuum, wipe, dashboard and windows'); await snap('12-services');
   await click('Continue'); await heading('Review and send'); await snap('13-review'); await click('Send for review'); await heading('Sent for review'); await snap('14-sent'); await click('Done');
 
-  // Review and approval, with the same command WashOut staff use today
-  await run('src/db/review.ts', 'Riverside Auto Spa', 'info_requested', 'Please add your registration number.');
+  // An owner cannot open the admin pages. A WashOut admin reviews the business there.
+  await page.goto('/admin'); await heading('Riverside Auto Spa is being reviewed');
+  const boss = number(), office = await browser.newContext({ viewport: wide, baseURL: 'http://localhost:5199' }), a = await office.newPage(); a.setDefaultTimeout(10_000); watch(a);
+  const press = (n) => a.getByRole('button', { name: n, exact: true }).last().click();
+  await a.goto('/create-account'); await a.getByLabel('Your name').fill('Wanjiku Admin'); await a.getByLabel('Phone number or email').fill(boss); await a.getByRole('checkbox').check(); await press('Create account');
+  await a.getByLabel('6-digit code').fill(await codeFor(boss)); await a.getByRole('heading', { name: 'Put your car wash on WashOut' }).waitFor();
+  await run('src/db/admin.ts', boss); await a.goto('/'); await a.getByText('Riverside Auto Spa').waitFor(); await snap('34-admin-list', a);
+  await a.getByRole('link', { name: /Riverside Auto Spa/ }).click(); await a.getByRole('heading', { name: 'History' }).waitFor(); await a.locator('.shot img').waitFor(); await snap('35-admin-review', a);
+  await a.screenshot({ path: new URL('35b-admin-review-end.png', out).pathname.replace(/^\/(\w:)/, '$1') }); shots++;
+  await press('Ask for more information'); await a.getByLabel('What do they need to change?').fill('Please add your registration number.'); await snap('36-admin-ask', a); await press('Send request'); await a.getByText('Request sent').waitFor();
   await page.reload(); await page.getByText('Please add your registration number.').waitFor(); await snap('15-more-info');
   await click('Review and send', { exact: false }); await click('Send for review'); await click('Done');
-  await run('src/db/review.ts', 'Riverside Auto Spa', 'approved'); await page.reload(); await heading('Today'); await snap('16-today-empty');
+  await a.reload(); await press('Approve'); await a.getByRole('heading', { name: 'Approve this business?' }).waitFor(); await snap('37-admin-approve', a); await a.locator('dialog').getByRole('button', { name: 'Approve' }).click(); await a.getByRole('button', { name: 'Suspend' }).waitFor(); await snap('38-admin-approved', a);
+  await wait(() => log.includes('Riverside Auto Spa is approved'), 'approval SMS'); await office.close(); await page.reload(); await heading('Today'); await snap('16-today-empty');
 
   // Real app bookings, made by customers through the API
   const call = async (method, path, body, token) => { const r = await fetch(`${origin}/v1${path}`, { method, headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) }); const j = r.status === 204 ? null : await r.json(); if (!r.ok) throw new Error(`${path}: ${JSON.stringify(j)}`); return j; };

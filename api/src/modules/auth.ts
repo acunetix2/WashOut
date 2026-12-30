@@ -75,9 +75,10 @@ async function issueTokens(deps: Deps, db: Db, userId: string, sessionId: string
 export async function getMe(db: Db, id: string) {
   const { rows } = await db.query(
     `SELECT u.id, u.phone, CASE WHEN u.email_verified THEN u.email END AS email, p.full_name AS "fullName",
-       CASE WHEN p.user_id IS NULL THEN nullif(u.name, '') END AS "suggestedName"
+       CASE WHEN p.user_id IS NULL THEN nullif(u.name, '') END AS "suggestedName",
+       u.platform_role IS NOT DISTINCT FROM 'admin' AS admin
      FROM users u LEFT JOIN customer_profiles p ON p.user_id = u.id WHERE u.id = $1`, [id]);
-  return rows[0] as { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null };
+  return rows[0] as { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean };
 }
 
 async function saveProfile(deps: Deps, db: Db, id: string, fullName: string) {

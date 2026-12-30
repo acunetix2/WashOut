@@ -38,12 +38,21 @@ test('a business registers, completes setup, is reviewed and becomes bookable', 
 
   const admin = await api.signIn(), review = (decision: string, note?: string, token = admin.token) => call('POST', `/v1/admin/businesses/${id}/review`, { decision, note }, token);
   assert.equal((await review('approved')).status, 404, 'only platform admins review');
+  for (const path of ['', `/${id}`]) assert.equal((await call('GET', `/v1/admin/businesses${path}`, undefined, t)).status, 404, 'a business owner cannot open the admin pages');
+  assert.equal((await call('GET', '/v1/me', undefined, admin.token)).body.admin, false);
   await api.pool.query(`UPDATE users SET platform_role = 'admin' WHERE id = $1`, [admin.id]);
+  assert.equal((await call('GET', '/v1/me', undefined, admin.token)).body.admin, true);
+  const waiting = (await call('GET', '/v1/admin/businesses', undefined, admin.token)).body;
+  assert.deepEqual([waiting.items.map((x: any) => x.id), waiting.counts.submitted], [[id], 1]);
+  const seen = (await call('GET', `/v1/admin/businesses/${id}`, undefined, admin.token)).body;
+  assert.deepEqual([seen.locations.length, seen.services.length, seen.missing, seen.owner.phone, seen.history.map((h: any) => h.action)], [1, 1, [], owner.phone, ['submitted', 'created']]);
+  assert.equal((await call('GET', `/v1/admin/businesses/${randomUUID()}`, undefined, admin.token)).status, 404);
   assert.equal((await review('info_requested')).body.error.code, 'NOTE_REQUIRED');
   await review('info_requested', 'Add a clearer photo');
   assert.equal((await call('GET', `/v1/business/${id}`, undefined, t)).body.reviewNote, 'Add a clearer photo');
   await call('POST', `/v1/business/${id}/submit`, {}, t);
-  assert.equal((await review('approved')).status, 204);
+  const approved = await review('approved');
+  assert.deepEqual([approved.status, approved.body.status, approved.body.smsSent, approved.body.history[0].action], [200, 'approved', true, 'approved']);
   const booked = await api.book(customer, { id: loc, exterior: ready.body.services[0].id }, MON_9, { expectedTotalKes: 400 });
   assert.equal(booked.body.status, 'confirmed');
   assert.equal((await call('PUT', `/v1/business/${id}`, { name: 'Another name', contactName: 'Peter', phone: '0712000999' }, t)).body.error.code, 'NAME_LOCKED');

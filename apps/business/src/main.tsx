@@ -1,4 +1,4 @@
-import { CalendarBlank, CaretUpDown, ChartBar, Drop, DotsThree, Garage, ListChecks, MapPin, Storefront, UserCircle, UsersThree, WifiSlash, type Icon } from '@phosphor-icons/react';
+import { CalendarBlank, CaretUpDown, ChartBar, Drop, DotsThree, Garage, ListChecks, MapPin, ShieldCheck, Storefront, UserCircle, UsersThree, WifiSlash, type Icon } from '@phosphor-icons/react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { StrictMode, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -8,6 +8,7 @@ import './styles.css';
 import { ApiError, get } from './api.ts';
 import { BusinessContext, useMine } from './business.tsx';
 import { SessionProvider, useSession } from './session.tsx';
+import { Admin } from './screens/admin.tsx';
 import { CreateAccount, FinishAccount, Recover, SignIn } from './screens/auth.tsx';
 import { LegalLinks, Privacy, Terms } from './screens/legal.tsx';
 import { Account, Details, Locations, Reports, Services, Team } from './screens/manage.tsx';
@@ -34,6 +35,7 @@ const NAV: Item[] = [
 const Tab = ({ i, onClick }: { i: Item; onClick?: () => void }) => <NavLink to={i.to} onClick={onClick}>{({ isActive }) => <><i.icon size={24} weight={isActive ? 'fill' : 'regular'} aria-hidden /><span>{i.label}</span></>}</NavLink>;
 
 function Shell() {
+  const { me } = useSession();
   const mine = useMine(), cache = useQueryClient(), path = useLocation().pathname, online = useOnline();
   const [chosen, setChosen] = useState(() => remember.get('business')), [locId, setLocId] = useState(() => remember.get('location')), [more, setMore] = useState(false);
   const id = mine.data?.businesses.find((b) => b.id === chosen)?.id ?? mine.data?.businesses[0]?.id;
@@ -49,6 +51,8 @@ function Shell() {
   const items = b ? NAV.filter((i) => b.can.includes(i.can) && (i.to === '/setup' ? !running : i.open ? running : true)) : [];
   const starting = path === '/start' || (mine.data && !id), phoneItems = items.length > 5 ? items.slice(0, 4) : items;
   const allow = (to: string, el: ReactNode) => (items.some((i) => i.to === to) ? el : <Navigate to={running ? '/today' : '/setup'} replace />);
+  // WashOut's own team has no car wash to open, so they start at the reviews.
+  if (me?.admin && path !== '/start' && mine.data && !mine.data.businesses.length && !mine.data.invites.length) return <Navigate to="/admin" replace />;
   const switcher = (
     <div className="switchers">
       {(mine.data?.businesses.length ?? 0) > 1 ? <label className="switcher"><span>Business</span><select value={id} onChange={(e) => choose(e.target.value)}>{mine.data!.businesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select><CaretUpDown size={16} aria-hidden /></label> : b && <p className="biz">{b.name}</p>}
@@ -58,7 +62,7 @@ function Shell() {
   return (
     <div className="shell">
       <a className="skip" href="#main">Skip to content</a>
-      <aside><Link to="/" className="home"><Logo light suffix /></Link>{!starting && switcher}<nav aria-label="Main">{!starting && items.map((i) => <Tab key={i.to} i={i} />)}</nav></aside>
+      <aside><Link to="/" className="home"><Logo light suffix /></Link>{!starting && switcher}<nav aria-label="Main">{!starting && items.map((i) => <Tab key={i.to} i={i} />)}{me?.admin && <NavLink to="/admin"><ShieldCheck size={24} aria-hidden /><span>WashOut admin</span></NavLink>}</nav></aside>
       <main id="main" tabIndex={-1}>
         <div className="phone-top"><Logo />{!starting && switcher}</div>
         {!online && <div className="offline" role="status"><WifiSlash size={20} weight="bold" aria-hidden /> You're offline. This may be out of date, and changes won't save.</div>}
@@ -70,6 +74,7 @@ function Shell() {
               <Route path="/reports" element={allow('/reports', <Reports />)} /><Route path="/business" element={allow('/business', <Details />)} /><Route path="/account" element={<Account />} />
               <Route path="*" element={<Navigate to={running ? '/today' : '/setup'} replace />} />
             </Routes></div></BusinessContext>)}</Load></>}</Load>
+          {me?.admin && <p className="signed only-phone"><Link to="/admin">Open WashOut admin</Link></p>}
           {starting && <SignOutLine />}
           <LegalLinks />
         </div>
@@ -91,6 +96,7 @@ function App() {
     return <Routes><Route path="/sign-in" element={<SignIn />} /><Route path="/create-account" element={<CreateAccount />} /><Route path="/recover" element={<Recover />} /><Route path="*" element={<Navigate to="/sign-in" replace state={{ from: at.pathname + at.search }} />} /></Routes>;
   }
   if (!me?.fullName || !me.phone) return <FinishAccount />;
+  if (me.admin && /^\/admin(\/|$)/.test(at.pathname)) return <Admin />;
   const from = (at.state as { from?: string } | null)?.from;
   return at.pathname === '/sign-in' && from ? <Navigate to={from} replace /> : <Shell />;
 }

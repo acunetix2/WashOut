@@ -1,5 +1,5 @@
-// Until the admin portal exists: npm run review -w api -- "Business name" approved
-//                               npm run review -w api -- "Business name" info_requested "Please add a clearer photo"
+// The admin pages without a browser: npm run review -w api -- "Business name" approved
+//                                    npm run review -w api -- "Business name" info_requested "Please add a clearer photo"
 import pg from 'pg';
 import { config, sms } from '../config.ts';
 import { reviewBusiness } from '../modules/admin.ts';
