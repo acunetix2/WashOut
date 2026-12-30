@@ -8,10 +8,11 @@ import './styles.css';
 import { ApiError, get } from './api.ts';
 import { BusinessContext, useMine } from './business.tsx';
 import { SessionProvider, useSession } from './session.tsx';
+import { Account } from './screens/account.tsx';
 import { Admin } from './screens/admin.tsx';
 import { CreateAccount, FinishAccount, Recover, SignIn } from './screens/auth.tsx';
 import { LegalLinks, Privacy, Terms } from './screens/legal.tsx';
-import { Account, Details, Locations, Reports, Services, Team } from './screens/manage.tsx';
+import { Details, Locations, Reports, Services, Team } from './screens/manage.tsx';
 import { Invites, Setup, Start } from './screens/setup.tsx';
 import { Bookings, Today } from './screens/work.tsx';
 import type { Ability, Business } from './types.ts';
@@ -52,7 +53,7 @@ function Shell() {
   const starting = path === '/start' || (mine.data && !id), phoneItems = items.length > 5 ? items.slice(0, 4) : items;
   const allow = (to: string, el: ReactNode) => (items.some((i) => i.to === to) ? el : <Navigate to={running ? '/today' : '/setup'} replace />);
   // WashOut's own team has no car wash to open, so they start at the reviews.
-  if (me?.admin && path !== '/start' && mine.data && !mine.data.businesses.length && !mine.data.invites.length) return <Navigate to="/admin" replace />;
+  if (me?.admin && !['/start', '/account'].includes(path) && mine.data && !mine.data.businesses.length && !mine.data.invites.length) return <Navigate to="/admin" replace />;
   const switcher = (
     <div className="switchers">
       {(mine.data?.businesses.length ?? 0) > 1 ? <label className="switcher"><span>Business</span><select value={id} onChange={(e) => choose(e.target.value)}>{mine.data!.businesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select><CaretUpDown size={16} aria-hidden /></label> : b && <p className="biz">{b.name}</p>}
@@ -67,7 +68,7 @@ function Shell() {
         <div className="phone-top"><Logo />{!starting && switcher}</div>
         {!online && <div className="offline" role="status"><WifiSlash size={20} weight="bold" aria-hidden /> You're offline. This may be out of date, and changes won't save.</div>}
         <div className="content">
-          <Load q={mine}>{(m) => starting ? <Start mine={m} onChoose={choose} /> : <><Invites invites={m.invites} /><Load q={q}>{() => context && (
+          <Load q={mine}>{(m) => starting ? (path === '/account' ? <Account /> : <Start mine={m} onChoose={choose} />) : <><Invites invites={m.invites} /><Load q={q}>{() => context && (
             <BusinessContext value={context} key={context.business.id}><div className="enter" key={path}><Routes>
               <Route path="/setup" element={allow('/setup', <Setup />)} /><Route path="/today" element={allow('/today', <Today />)} /><Route path="/bookings" element={allow('/bookings', <Bookings />)} />
               <Route path="/services" element={allow('/services', <Services />)} /><Route path="/locations" element={allow('/locations', <Locations />)} /><Route path="/team" element={allow('/team', <Team />)} />
@@ -75,7 +76,7 @@ function Shell() {
               <Route path="*" element={<Navigate to={running ? '/today' : '/setup'} replace />} />
             </Routes></div></BusinessContext>)}</Load></>}</Load>
           {me?.admin && <p className="signed only-phone"><Link to="/admin">Open WashOut admin</Link></p>}
-          {starting && <SignOutLine />}
+          {starting && (path === '/account' ? <p className="signed"><Link to="/start">Register or join a business</Link></p> : <SignOutLine />)}
           <LegalLinks />
         </div>
       </main>
@@ -84,7 +85,7 @@ function Shell() {
     </div>
   );
 }
-function SignOutLine() { const { signOut, me } = useSession(); return <p className="signed">Signed in as {me?.fullName}. <button type="button" className="link" onClick={() => { signOut().catch(() => {}); }}>Sign out</button></p>; }
+function SignOutLine() { const { signOut, me } = useSession(); return <p className="signed">Signed in as {me?.fullName}. <Link to="/account">Your account</Link> <button type="button" className="link" onClick={() => { signOut().catch(() => {}); }}>Sign out</button></p>; }
 
 function App() {
   const { stage, me, start } = useSession(), at = useLocation();

@@ -144,6 +144,15 @@ try {
   await go('Team'); await click('Invite person'); await fill('Phone number', staff); await page.getByText('Wash bay', { exact: true }).click(); await snap('26-invite'); await click('Send invite'); await heading('Waiting to join'); await page.waitForTimeout(4200); await snap('27-team');
   await go('Reports'); await page.getByText('Finished washes by day').waitFor(); await page.locator('.bars button').last().hover(); await snap('28-reports');
   await go('Business details'); await snap('29-business'); await go('Your account'); await snap('30-account');
+  // Email, then a password for it. Codes come from the log; the wait between codes is cleared for this throwaway database.
+  const fresh = async (to) => { await db.query(`DELETE FROM rate_limits WHERE key LIKE 'otp-gap:%'`); mark = log.length; return () => wait(() => log.slice(mark).split('\n').findLast((l) => /code is \d{6}/.test(l))?.match(/code is (\d{6})/)[1], `new code for ${to}`); };
+  let mark = 0, code = await fresh('email');
+  await click('Add and verify'); await fill('Email', 'amina@example.com'); await snap('39-add-email'); await click('Send code'); await heading('Check your email'); await snap('40-email-code');
+  await fill('6-digit code', await code()); await page.getByText('Email verified').waitFor(); await page.locator('dialog').waitFor({ state: 'detached' });
+  await click('Set password'); await fill('New password', 'clean car 42'); await snap('41-password'); await click('Save password'); await page.getByText('Password set', { exact: true }).waitFor(); await page.locator('dialog').waitFor({ state: 'detached' });
+  await click('Sign out other devices'); await page.getByText(/Signed out of|signed in anywhere else/).waitFor(); await page.waitForTimeout(4200); await snap('42-account-ready');
+  // The owner still has bookings open, so deleting is refused and nothing changes.
+  await click('Delete account'); await page.getByText('Riverside Auto Spa will close').waitFor(); await snap('43-delete'); await click('Send code to ', { exact: false }); await page.getByText(/Your business has \d+ open booking/).waitFor(); await click('Keep my account'); await page.locator('dialog').waitFor({ state: 'detached' });
   await page.setViewportSize(small); await page.getByRole('button', { name: 'More' }).click(); await page.waitForTimeout(400); await page.screenshot({ path: new URL('31-more-phone.png', out).pathname.replace(/^\/(\w:)/, '$1') }); shots++; await click('Close');
   await page.setViewportSize(wide);
   // Offline, then back
@@ -157,6 +166,13 @@ try {
   if (await w.getByRole('button', { name: 'Add walk-in' }).count() || await w.getByRole('link', { name: 'Reports' }).count()) problems.push('wash bay sees desk or owner controls');
   await w.goto('/reports'); await w.waitForURL('**/today');
   await w.getByRole('button', { name: /^Here/ }).click(); await w.getByRole('button', { name: 'Open KDL 123A' }).click(); await w.getByRole('heading', { name: 'History' }).waitFor(); if (/Brian|07\d\d \d{3}/.test(await w.locator('dialog').innerText())) problems.push('wash bay sees customer contacts');
+
+  // The worker deletes their own account. The business carries on.
+  code = await fresh('worker'); await w.goto('/account'); await w.getByRole('button', { name: 'Delete account' }).click(); await w.getByRole('button', { name: /^Send code to/ }).click(); await w.getByRole('heading', { name: 'Enter the code to delete' }).waitFor();
+  await w.getByLabel('6-digit code').fill(await code()); await w.waitForTimeout(400); await w.screenshot({ path: new URL('44-delete-code-phone.png', out).pathname.replace(/^\/(\w:)/, '$1') }); shots++;
+  await w.getByRole('button', { name: 'Delete my account' }).click(); await w.getByRole('heading', { name: 'Welcome back' }).waitFor();
+  if ((await db.query('SELECT 1 FROM users WHERE phone = $1', [staff])).rowCount) problems.push('deleted worker still has an account');
+  await go('Team'); await page.getByText('Amina Otieno').first().waitFor(); if (await page.getByText('Kevin Mwangi').count()) problems.push('deleted worker still on the team'); await go('Today');
 
   // Two tabs share one sign-in, and signing out ends both
   const second = await ctx.newPage(); await Promise.all([second.goto('/today'), page.reload()]); await second.getByRole('heading', { name: 'Today' }).waitFor(); await heading('Today');

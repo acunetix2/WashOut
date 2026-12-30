@@ -23,15 +23,15 @@ export function AuthLayout({ title, sub, children, back }: { title: string; sub?
   );
 }
 
-/** Six digits, sent as soon as the last one is typed. */
-function CodeForm({ to, wait, onCode, onResend, action }: { to: string; wait: number; onCode: (code: string) => Promise<unknown>; onResend: () => Promise<unknown>; action: string }) {
+/** Six digits, sent as soon as the last one is typed, unless the step is dangerous. */
+export function CodeForm({ to, wait, onCode, onResend, action, danger }: { to: string; wait: number; onCode: (code: string) => Promise<unknown>; onResend: () => Promise<unknown>; action: string; danger?: boolean }) {
   const [code, setCode] = useState(''), [left, setLeft] = useState(wait), save = useSave(), again = useSave();
   useEffect(() => { if (left <= 0) return; const t = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(t); }, [left]);
   const go = (c: string) => save.run(() => onCode(c)).then((ok) => { if (!ok) setCode(''); });
   return (
     <form onSubmit={submit(() => go(code))}>
-      <CodeField label="6-digit code" hint={`Sent to ${to}`} error={save.error?.message} value={code} busy={save.busy} onText={(d) => { setCode(d); if (d.length === 6) go(d); }} />
-      <Button type="submit" wide busy={save.busy} disabled={code.length < 6}>{action}</Button>
+      <CodeField label="6-digit code" hint={`Sent to ${to}`} error={save.error?.message} value={code} busy={save.busy} onText={(d) => { setCode(d); if (d.length === 6 && !danger) go(d); }} />
+      <Button type="submit" wide kind={danger ? 'danger' : 'primary'} busy={save.busy} disabled={code.length < 6}>{action}</Button>
       <Problem>{again.error?.message}</Problem>
       <Button kind="text" wide busy={again.busy} disabled={left > 0} onClick={() => again.run(async () => { await onResend(); setLeft(60); })}>{left > 0 ? `Send again in ${left}s` : 'Send a new code'}</Button>
     </form>

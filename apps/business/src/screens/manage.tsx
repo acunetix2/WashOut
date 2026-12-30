@@ -103,15 +103,3 @@ export function Details() {
     </>
   );
 }
-
-export function Account() {
-  const { me, setMe, signOut } = useSession(), save = useSave(), out = useSave(), toast = useToast(), [name, setName] = useState(me?.fullName ?? '');
-  return (
-    <>
-      <header className="page"><div><h1>Your account</h1><p>{[me?.phone && phone(me.phone), me?.email].filter(Boolean).join(' · ')}</p></div></header>
-      <section className="card pad"><form className="narrow-form" onSubmit={(e) => { e.preventDefault(); save.run(async () => { setMe(await api('PUT', '/me', { fullName: name })); toast('Name saved'); }); }}>
-        <Field label="Your name" value={name} onText={setName} maxLength={80} autoComplete="name" error={save.field('fullName')} /><Problem>{save.message}</Problem><Button type="submit" busy={save.busy} disabled={name.trim() === me?.fullName}>Save</Button></form></section>
-      <div className="after"><Button kind="outline" busy={out.busy} onClick={() => out.run(signOut)}>Sign out</Button><Problem>{out.error?.message}</Problem></div>
-    </>
-  );
-}

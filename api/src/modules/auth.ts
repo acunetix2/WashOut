@@ -6,9 +6,10 @@ import { z } from 'zod';
 import { type Auth, PASSWORD_MAX, PASSWORD_MIN, PLACEHOLDER_EMAIL, SESSION_DAYS, keyedHash } from '../lib/betterAuth.ts';
 import type { Db, Deps } from '../lib/context.ts';
 import { inTransaction, sendMail } from '../lib/context.ts';
-import { alreadyJoinedMail, emailChangedMail } from '../lib/emailTemplate.ts';
+import { alreadyJoinedMail, accountDeletedMail, emailChangedMail, passwordChangedMail } from '../lib/emailTemplate.ts';
 import { ApiError } from '../lib/errors.ts';
 import { phoneSchema } from '../lib/phone.ts';
+import { deleteAccount, refuseIfBusy } from '../lib/deleteAccount.ts';
 import { rateLimit } from '../lib/rateLimit.ts';
 
 const RESEND_SECONDS = 60;
@@ -76,9 +77,10 @@ export async function getMe(db: Db, id: string) {
   const { rows } = await db.query(
     `SELECT u.id, u.phone, CASE WHEN u.email_verified THEN u.email END AS email, p.full_name AS "fullName",
        CASE WHEN p.user_id IS NULL THEN nullif(u.name, '') END AS "suggestedName",
-       u.platform_role IS NOT DISTINCT FROM 'admin' AS admin
+       u.platform_role IS NOT DISTINCT FROM 'admin' AS admin,
+       EXISTS (SELECT 1 FROM auth_accounts a WHERE a.user_id = u.id AND a.provider_id = 'credential' AND a.password IS NOT NULL) AS "hasPassword"
      FROM users u LEFT JOIN customer_profiles p ON p.user_id = u.id WHERE u.id = $1`, [id]);
-  return rows[0] as { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean };
+  return rows[0] as { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean; hasPassword: boolean };
 }
 
 async function saveProfile(deps: Deps, db: Db, id: string, fullName: string) {
@@ -338,6 +340,44 @@ export function authRoutes(deps: Deps, auth: Auth) {
     await ask(auth.api.changeEmailEmailOTP({ body: { newEmail: email, otp: code }, headers: await sessionHeaders(req) }), wrongCode);
     if (before.email) later(sendMail(deps, before.email, emailChangedMail));
     res.json(await getMe(deps.pool, before.id));
+  });
+
+  const endOthers = async (req: Request) =>
+    (await deps.pool.query('DELETE FROM auth_sessions WHERE user_id = $1 AND id <> $2', [userOf(req).id, userOf(req).sessionId])).rowCount ?? 0;
+  /** Sets the first password, or changes it when the current one is known. Everyone else signed in is signed out. */
+  r.put('/me/password', user, async (req, res) => {
+    const b = z.object({ current: z.string().max(PASSWORD_MAX).optional(), password: passwordSchema }).parse(req.body);
+    const me = await getMe(deps.pool, userOf(req).id), headers = await sessionHeaders(req);
+    if (!me.email) throw new ApiError(409, 'EMAIL_REQUIRED', 'Add your email first. You sign in with your email and password together.');
+    await rateLimit(deps, `password-change:${me.id}`, 10, 900);
+    const wrong = () => new ApiError(400, 'WRONG_PASSWORD', 'Your current password is wrong.', { current: 'Your current password is wrong.' });
+    if (me.hasPassword) {
+      if (!b.current) throw wrong();
+      await ask(auth.api.changePassword({ body: { currentPassword: b.current, newPassword: b.password }, headers }), wrong);
+    } else await ask(auth.api.setPassword({ body: { newPassword: b.password }, headers }), wrong);
+    await endOthers(req);
+    later(sendMail(deps, me.email, passwordChangedMail));
+    res.json(await getMe(deps.pool, me.id));
+  });
+  r.post('/me/sign-out-others', user, async (req, res) => { res.json({ ended: await endOthers(req) }); });
+
+  // Deleting needs a fresh code, so someone who only finds an open screen cannot do it.
+  r.post('/me/delete/request', user, requirePhone, async (req, res) => {
+    const { id, phone } = userOf(req);
+    await refuseIfBusy(deps.pool, id, deps.now());
+    await limitCodes(req, phone!);
+    await auth.api.sendPhoneNumberOTP({ body: { phoneNumber: phone! } }).catch(() => { throw new ApiError(502, 'SMS_FAILED', "We couldn't send the code. Please try again."); });
+    res.json({ phone, resendAfterSeconds: RESEND_SECONDS });
+  });
+  r.post('/me/delete', user, requirePhone, async (req, res) => {
+    const { code } = z.object({ code: codeSchema }).parse(req.body);
+    await limitTries(req);
+    const me = await getMe(deps.pool, userOf(req).id);
+    await refuseIfBusy(deps.pool, me.id, deps.now());
+    await ask(auth.api.consumePhoneNumberOTP({ body: { phoneNumber: me.phone!, code } }), wrongCode);
+    await inTransaction(deps.pool, (db) => deleteAccount(db, me.id, deps.now()));
+    later(me.email ? sendMail(deps, me.email, accountDeletedMail) : deps.sms(me.phone!, 'Your WashOut account was deleted. If this was not you, contact support.'));
+    res.clearCookie(COOKIE, cookie).status(204).end();
   });
   return r;
 }

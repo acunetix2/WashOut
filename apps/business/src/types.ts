@@ -1,7 +1,7 @@
-export interface Me { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean }
+export interface Me { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean; hasPassword: boolean }
 export type Role = 'owner' | 'manager' | 'front_desk' | 'supervisor' | 'wash_bay';
 export type Ability = 'setup' | 'submit' | 'team' | 'reports' | 'desk' | 'assign' | 'work';
-export type BusinessStatus = 'draft' | 'submitted' | 'info_requested' | 'approved' | 'rejected' | 'suspended';
+export type BusinessStatus = 'draft' | 'submitted' | 'info_requested' | 'approved' | 'rejected' | 'suspended' | 'closed';
 export type Step = 'location' | 'hours' | 'bays' | 'photo' | 'services';
 export interface Hours { weekday: number; opens: string; closes: string }
 export interface Bay { id: string; name: string; active: boolean }

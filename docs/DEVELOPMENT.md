@@ -97,7 +97,9 @@ npm run review -w api -- --live                            # the same, on the li
 | Front desk, supervisor | Bookings, walk-ins and bays |
 | Wash bay | Moves washes along. Cannot see customer contacts |
 
-The API enforces these in `api/src/modules/staff.ts`. The portal only hides what a role cannot do.
+Under Your account, people verify an email, change their phone number, set a password, sign out other devices and delete the account. Deleting (`api/src/lib/deleteAccount.ts`) needs a fresh SMS code and no open bookings. It erases personal details, keeps booking records without the customer's name or number, and closes any business the person owns.
+
+The API enforces the roles in `api/src/modules/staff.ts`. The portal only hides what a role cannot do.
 
 In production, a Cloudflare Worker (`apps/business/worker`, `wrangler.jsonc`) serves the built portal and passes `/v1` to the API, because the sign-in cookie depends on one shared address. Publish with `npm run deploy -w @washout/business`. Its `PROXY_SECRET` must match the API's: the Worker uses it to pass on each person's real address for the sign-in limits. For Google sign-in set `VITE_GOOGLE_CLIENT_ID` (see `apps/business/.env.example`) and the same ID in the API's `GOOGLE_CLIENT_IDS`.
 

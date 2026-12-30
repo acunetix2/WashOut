@@ -23,7 +23,7 @@ export const ROLES: Record<Role, [string, string]> = {
   wash_bay: ['Wash bay', 'Updates washes only. Cannot see customer contacts'],
 };
 export const BUSINESS_STATUS: Record<BusinessStatus, [tone: 'wait' | 'good' | 'bad', label: string]> = {
-  draft: ['wait', 'Not sent for review'], submitted: ['wait', 'Being reviewed'], info_requested: ['wait', 'More information needed'], approved: ['good', 'Approved'], rejected: ['bad', 'Not approved'], suspended: ['bad', 'Suspended'],
+  draft: ['wait', 'Not sent for review'], submitted: ['wait', 'Being reviewed'], info_requested: ['wait', 'More information needed'], approved: ['good', 'Approved'], rejected: ['bad', 'Not approved'], suspended: ['bad', 'Suspended'], closed: ['bad', 'Closed'],
 };
 export const STATUS: Record<Status, { label: string; tone: 'wait' | 'progress' | 'good' | 'plain' | 'bad'; action: string }> = {
   pending_confirmation: { label: 'Needs confirmation', tone: 'wait', action: '' },

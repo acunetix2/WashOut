@@ -62,6 +62,19 @@ export const alreadyJoinedMail: Mail = {
     { title: 'If this was not you', text: 'You do not need to do anything. Your account has not changed.' },
   ],
 };
+export const passwordChangedMail: Mail = {
+  subject: 'Your WashOut password was changed', title: 'Your password was changed',
+  intro: 'You can now sign in to WashOut with this email and your new password. Your other phones and computers were signed out.',
+  sections: [{ title: 'If this was not you', text: 'Set a new password from the sign-in page, then contact WashOut support.' }],
+};
+export const accountDeletedMail: Mail = {
+  subject: 'Your WashOut account was deleted', title: 'Your account was deleted',
+  intro: 'Your name, phone number, email and sign-in details have been removed from WashOut. This cannot be undone.',
+  sections: [
+    { title: 'What stays', text: 'Car washes keep the records of past bookings, without your name or phone number.' },
+    { title: 'If this was not you', text: 'Contact WashOut support straight away.' },
+  ],
+};
 export const emailChangedMail: Mail = {
   subject: 'Your WashOut email was changed', title: 'Your email was changed',
   intro: 'Your WashOut account now uses a different email address. This one no longer signs you in.',

@@ -32,7 +32,7 @@ async function forReview(deps: Deps, id: string) {
     businessSetup(deps, id),
     deps.pool.query(`SELECT ${person} AS name, u.phone FROM business_staff m JOIN users u ON u.id = m.user_id LEFT JOIN customer_profiles p ON p.user_id = u.id
       WHERE m.business_id = $1 AND m.role = 'owner' AND m.status = 'active' LIMIT 1`, [id]),
-    deps.pool.query(`SELECT substr(a.action, 10) AS action, a.reason, a.created_at AS at, ${person} AS by FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN customer_profiles p ON p.user_id = u.id
+    deps.pool.query(`SELECT substr(a.action, 10) AS action, a.reason, a.created_at AS at, CASE WHEN u.status = 'deleted' THEN 'Deleted account' ELSE ${person} END AS by FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN customer_profiles p ON p.user_id = u.id
       WHERE a.target_type = 'business' AND a.target_id = $1 AND a.action LIKE 'business.%' ORDER BY a.id DESC LIMIT 100`, [id]),
   ]);
   return { ...business, owner: owner.rows[0] ?? null, history: history.rows };
@@ -42,7 +42,7 @@ export function adminRoutes(deps: Deps) {
   const r = Router();
   const admin: RequestHandler = (req, _res, next) => { if (userOf(req).platformRole !== 'admin') throw notFound('Page'); next(); };
   r.get('/admin/businesses', requireUser(deps), admin, async (req, res) => {
-    const { status } = z.object({ status: z.enum(['draft', 'submitted', 'info_requested', 'approved', 'rejected', 'suspended']).default('submitted') }).parse(req.query);
+    const { status } = z.object({ status: z.enum(['draft', 'submitted', 'info_requested', 'approved', 'rejected', 'suspended', 'closed']).default('submitted') }).parse(req.query);
     // The longest wait comes first in the review list. Everywhere else the newest does.
     const [items, counts] = await Promise.all([
       deps.pool.query(

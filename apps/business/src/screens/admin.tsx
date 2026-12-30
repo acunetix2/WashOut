@@ -1,4 +1,4 @@
-import { ArrowLeft, ClipboardText, MapPin, NavigationArrow, SignOut, Storefront } from '@phosphor-icons/react';
+import { ArrowLeft, ClipboardText, MapPin, NavigationArrow, SignOut, Storefront, UserCircle } from '@phosphor-icons/react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router';
@@ -8,16 +8,17 @@ import { BUSINESS_STATUS, DAYS, WEEK, dayShort, duration, kes, phone, plural, ti
 import { useSession } from '../session.tsx';
 import type { AdminBusiness, AdminList, BusinessStatus, Decision, Location } from '../types.ts';
 import { Button, Dialog, Empty, Load, Logo, Note, Problem, Tabs, TextArea, useSave, useToast } from '../ui.tsx';
+import { Account } from './account.tsx';
 import { LegalLinks } from './legal.tsx';
 
-const LISTS: [BusinessStatus, string][] = [['submitted', 'Waiting'], ['info_requested', 'Needs information'], ['approved', 'Approved'], ['suspended', 'Suspended'], ['rejected', 'Not approved'], ['draft', 'Not sent yet']];
+const LISTS: [BusinessStatus, string][] = [['submitted', 'Waiting'], ['info_requested', 'Needs information'], ['approved', 'Approved'], ['suspended', 'Suspended'], ['rejected', 'Not approved'], ['draft', 'Not sent yet'], ['closed', 'Closed']];
 const State = ({ status }: { status: BusinessStatus }) => <span className={`chip ${BUSINESS_STATUS[status][0]}`}>{BUSINESS_STATUS[status][1]}</span>;
 const when = (at: string) => `${dayShort(at)}, ${time(at)}`;
 
 /** Pages for the WashOut team. The API checks the admin role on every call; this only decides what to draw. */
 export function Admin() {
   const { signOut, me } = useSession(), out = useSave(), mine = useMine(), path = useLocation().pathname;
-  const links = <><NavLink to="/admin"><ClipboardText size={24} weight="fill" aria-hidden /><span>Review businesses</span></NavLink><Link to={mine.data?.businesses.length ? '/' : '/start'}><Storefront size={24} aria-hidden /><span>Business portal</span></Link></>;
+  const links = <><NavLink to="/admin" end={path === '/admin/account'}><ClipboardText size={24} weight="fill" aria-hidden /><span>Review businesses</span></NavLink><Link to={mine.data?.businesses.length ? '/' : '/start'}><Storefront size={24} aria-hidden /><span>Business portal</span></Link><NavLink to="/admin/account"><UserCircle size={24} aria-hidden /><span>Your account</span></NavLink></>;
   return (
     <div className="shell">
       <a className="skip" href="#main">Skip to content</a>
@@ -25,7 +26,7 @@ export function Admin() {
       <main id="main" tabIndex={-1}>
         <div className="phone-top"><Logo suffix="Admin" /></div>
         <div className="content"><div className="enter" key={path}><Routes>
-          <Route path="/admin" element={<List />} /><Route path="/admin/businesses/:id" element={<Review />} /><Route path="*" element={<Navigate to="/admin" replace />} />
+          <Route path="/admin" element={<List />} /><Route path="/admin/businesses/:id" element={<Review />} /><Route path="/admin/account" element={<Account />} /><Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes></div>
           <p className="signed">Signed in as {me?.fullName}. <button type="button" className="link" disabled={out.busy} onClick={() => out.run(signOut)}><SignOut size={16} aria-hidden /> Sign out</button></p><Problem>{out.error?.message}</Problem>
           <LegalLinks />
@@ -59,7 +60,7 @@ const DECISIONS: Record<Decision, { title: string; button: string; done: string;
   suspended: { title: 'Suspend this business', button: 'Suspend', done: 'Business suspended', explain: 'Customers will no longer be able to find or book it.' },
 };
 const STEP = { location: 'a location', hours: 'opening hours', bays: 'a wash bay', photo: 'a photo', services: 'a service with a price' };
-const EVENT: Record<string, string> = { created: 'Registered', submitted: 'Sent for review', approved: 'Approved', info_requested: 'Asked for more information', rejected: 'Not approved', suspended: 'Suspended' };
+const EVENT: Record<string, string> = { created: 'Registered', submitted: 'Sent for review', approved: 'Approved', info_requested: 'Asked for more information', rejected: 'Not approved', suspended: 'Suspended', closed: 'Closed by its owner' };
 
 function Review() {
   const id = useParams().id!, key = ['admin', 'business', id], q = useQuery({ queryKey: key, queryFn: () => get<AdminBusiness>(`/admin/businesses/${id}`) });
@@ -76,10 +77,10 @@ function Review() {
       <Load q={q}>{(b) => <>
         <header className="page"><div><h1>{b.name}</h1><p>{b.submittedAt ? `Sent for review ${when(b.submittedAt)}` : 'Not sent for review yet'}</p></div><State status={b.status} /></header>
         {b.reviewNote && b.status !== 'approved' && <Note tone="warn"><b>What we told them</b><br />{b.reviewNote}</Note>}
-        {b.missing.length > 0 && b.status !== 'draft' && <Note tone="warn"><b>Something is missing</b><br />This business no longer has {b.missing.map((m) => STEP[m]).join(', ')}.</Note>}
+        {b.missing.length > 0 && !['draft', 'closed'].includes(b.status) && <Note tone="warn"><b>Something is missing</b><br />This business no longer has {b.missing.map((m) => STEP[m]).join(', ')}.</Note>}
         <div className="two">
           <section className="card pad"><h2>Details</h2><dl className="facts">
-            <dt>Contact</dt><dd>{b.contactName}</dd><dt>Phone</dt><dd><a href={`tel:${b.phone}`}>{phone(b.phone)}</a></dd>
+            <dt>Contact</dt><dd>{b.contactName || 'Removed'}</dd><dt>Phone</dt><dd>{b.phone ? <a href={`tel:${b.phone}`}>{phone(b.phone)}</a> : 'Removed'}</dd>
             <dt>Email</dt><dd>{b.email ? <a href={`mailto:${b.email}`}>{b.email}</a> : 'Not given'}</dd><dt>Registration number</dt><dd>{b.registrationNumber ?? 'Not given'}</dd>
             {b.owner && <><dt>Account owner</dt><dd>{b.owner.name ?? 'No name'}{b.owner.phone && `, ${phone(b.owner.phone)}`}</dd></>}<dt>About</dt><dd>{b.description ?? 'Not given'}</dd></dl></section>
           <Services b={b} />

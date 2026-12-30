@@ -4,7 +4,7 @@ import { ApiError, api, get, refresh, setAccess, whenSignedOut } from './api.ts'
 import type { Me } from './types.ts';
 
 type Stage = 'starting' | 'offline' | 'signedOut' | 'signedIn';
-interface Session { stage: Stage; me: Me | null; start: () => void; signedIn: (r: { accessToken: string; user: Me }) => void; setMe: (m: Me) => void; signOut: () => Promise<void> }
+interface Session { stage: Stage; me: Me | null; start: () => void; signedIn: (r: { accessToken: string; user: Me }) => void; setMe: (m: Me) => void; signOut: () => Promise<void>; /** The account itself is gone, so there is nothing left to sign out of. */ ended: () => void }
 const Ctx = createContext<Session>(null!);
 export const useSession = () => useContext(Ctx);
 
@@ -31,6 +31,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await api('POST', '/auth/logout', {}).catch((e) => { if (!(e instanceof ApiError && e.status === 401)) throw e; });
       channel?.postMessage('out'); out();
     },
+    ended: () => { channel?.postMessage('out'); out(); },
   }), [stage, me, start, out, cache]);
   return <Ctx value={value}>{children}</Ctx>;
 }
