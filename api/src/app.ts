@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { toNodeHandler } from 'better-auth/node';
 import express, { type ErrorRequestHandler } from 'express';
 import helmet from 'helmet';
@@ -23,10 +24,17 @@ export function createApp(deps: Deps) {
   // Only the dashboard's own signed routes are public. Customers use /v1/auth, which has our limits.
   if (deps.betterAuthApiKey) app.all('/api/auth/dash{/*path}', toNodeHandler(auth));
   app.set('trust proxy', deps.trustProxy ?? false);
+  const secret = deps.proxySecret ? Buffer.from(deps.proxySecret) : null;
+  // The business portal's Worker sends the real address. Without its secret the header is ignored, so callers cannot fake one.
+  if (secret) app.use((req, _res, next) => {
+    const given = Buffer.from(String(req.headers['x-washout-proxy'] ?? '')), ip = String(req.headers['x-washout-client-ip'] ?? '');
+    if (isIP(ip) && given.length === secret.length && timingSafeEqual(given, secret)) Object.defineProperty(req, 'ip', { value: ip });
+    next();
+  });
   app.use(express.json({ limit: '100kb' }));
   if (deps.storage === localStorage) app.use('/media', express.static(localMedia, { maxAge: '1d', index: false }));
   app.get('/health', async (_req, res) => {
-    await Promise.all([deps.pool.query('SELECT 1'), deps.redis.ping()]);
+    await deps.pool.query('SELECT 1');
     res.json({ ok: true });
   });
   app.get('/v1/support', (_req, res) => { res.json({ phone: deps.supportPhone || null }); });

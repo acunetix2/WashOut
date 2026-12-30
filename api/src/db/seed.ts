@@ -27,8 +27,9 @@ export async function seed(databaseUrl: string) {
     await db.query('BEGIN');
     if ((await db.query('SELECT 1 FROM businesses LIMIT 1')).rowCount) { console.log('data already present, nothing changed'); await db.query('ROLLBACK'); return; }
     const categories: [string, number][] = [];
-    for (const [i, [name, factor]] of ([['Saloon', 1], ['SUV', 1.4], ['Pickup', 1.6]] as const).entries()) {
-      categories.push([(await db.query('INSERT INTO vehicle_categories (name, sort) VALUES ($1,$2) RETURNING id', [name, i])).rows[0].id, factor]);
+    // The migrations add the vehicle types. The sample car washes accept these three.
+    for (const [name, factor] of [['Saloon', 1], ['SUV', 1.4], ['Pickup', 1.6]] as const) {
+      categories.push([(await db.query('SELECT id FROM vehicle_categories WHERE name = $1', [name])).rows[0].id, factor]);
     }
     for (const p of providers) {
       const user = (await db.query('INSERT INTO users (phone, phone_verified) VALUES ($1, true) RETURNING id', [p.owner])).rows[0].id;

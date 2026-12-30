@@ -1,12 +1,10 @@
 import type { Pool, PoolClient } from 'pg';
-import type { Redis } from 'ioredis';
 import type { Storage } from './storage.ts';
 
 export type SmsSender = (phone: string, text: string) => Promise<void>;
 export type EmailSender = (to: string, subject: string, text: string) => Promise<void>;
 export interface Deps {
   pool: Pool;
-  redis: Redis;
   sms: SmsSender;
   email: EmailSender;
   storage: Storage;
@@ -14,17 +12,19 @@ export interface Deps {
   google?: { clientIds: string[]; verifyIdToken?: (token: string) => Promise<boolean> };
   now: () => Date;
   authSecret: string;
-  /** Keeps rate-limit counters of separate environments apart. */
-  prefix: string;
   supportPhone?: string;
   /** Address of this API, used by Better Auth. */
   publicUrl?: string;
   /** How many proxies sit in front, so limits see the real address. */
   trustProxy?: number;
+  /** Shared with the business portal's Worker, which passes on the real address. */
+  proxySecret?: string;
   /** Cookies for the web portals are HTTPS-only. */
   secureCookies?: boolean;
   /** Turns on the Better Auth dashboard. */
   betterAuthApiKey?: string;
+  /** Keeps a serverless host running until work left after the reply is done. */
+  background?: (work: Promise<unknown>) => void;
   /** Tests: no error output for expected failures. */
   quiet?: boolean;
 }

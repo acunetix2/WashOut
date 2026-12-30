@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { after } from 'node:test';
-import { Redis } from 'ioredis';
 import pg from 'pg';
 import type { Deps } from '../src/lib/context.ts';
 import { createApp } from '../src/app.ts';
+import { toFetch } from '../src/lib/fetchHandler.ts';
 import { localStorage } from '../src/lib/storage.ts';
 import { migrate } from '../src/db/migrate.ts';
 
@@ -26,32 +26,34 @@ export async function startApi(now = '2027-01-04T06:00:00+03:00') {
   // Dropping the database below can close a connection that is still finishing. Any other error still fails the test.
   let ending = false;
   pool.on('error', (e: Error & { code?: string }) => { if (!(ending && e.code === '57P01')) throw e; });
-  const redis = new Redis(process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6389/1');
   const clock = { now: new Date(now) };
   const messages: { phone: string; text: string }[] = [];
   const emails: { to: string; subject: string; text: string }[] = [];
   const state = { smsFails: false };
   const deps: Deps = {
     storage: localStorage, google: { clientIds: ['test'], verifyIdToken: async (t) => t.endsWith('.genuine') },
-    pool, redis, now: () => clock.now, authSecret: randomBytes(32).toString('hex'), prefix: name,
+    pool, now: () => clock.now, authSecret: randomBytes(32).toString('hex'), proxySecret: 'p'.repeat(32),
     quiet: true,
     email: async (to, subject, text) => { emails.push({ to, subject, text }); },
     sms: async (phone, text) => { if (state.smsFails) throw new Error('down'); messages.push({ phone, text }); },
   };
   const app = createApp(deps);
+  // TEST_FETCH=1 sends every call through the adapter the Neon Function uses.
+  const viaFetch = process.env.TEST_FETCH ? toFetch(app) : null;
   const server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   after(async () => {
     ending = true;
     server.close(); server.closeAllConnections();
-    await pool.end(); redis.disconnect();
+    viaFetch?.close();
+    await pool.end();
     await admin.query(`DROP DATABASE ${name} WITH (FORCE)`); await admin.end();
   });
 
-  const call = async (method: string, path: string, body?: unknown, token?: string) => {
-    const res = await fetch(origin + path, {
-      method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  const call = async (method: string, path: string, body?: unknown, token?: string, extra: Record<string, string> = {}) => {
+    const res = await (viaFetch ? (url: string, o: RequestInit) => viaFetch.fetch(new Request(url, o)) : fetch)(origin + path, {
+      method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -84,7 +86,7 @@ export async function startApi(now = '2027-01-04T06:00:00+03:00') {
   };
   const one = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows[0];
 
-  const saloon = (await one(`INSERT INTO vehicle_categories (name) VALUES ('Saloon') RETURNING id`)).id as string;
+  const saloon = (await one(`SELECT id FROM vehicle_categories WHERE name = 'Saloon'`)).id as string;
   const addProvider = async (o: { bays?: number; mode?: string; cutoff?: number | null; status?: string; name?: string } = {}) => {
     const biz = (await one(`INSERT INTO businesses (name, contact_name, phone, status) VALUES ($1,'Owner','+254700000009',$2) RETURNING id`,
       [o.name ?? 'Test Wash', o.status ?? 'approved'])).id;
@@ -114,7 +116,7 @@ export async function startApi(now = '2027-01-04T06:00:00+03:00') {
   };
   const book = (c: { token: string; vehicleId: string }, p: { id: string; exterior: string }, startsAt: string, extra: object = {}) =>
     call('POST', '/v1/bookings', { providerId: p.id, vehicleId: c.vehicleId, serviceIds: [p.exterior], startsAt, expectedTotalKes: 350, requestKey: randomUUID(), ...extra }, c.token);
-  return { origin, moveClock, call, pool, redis, name, deps, one, clock, messages, emails, emailCode, state, lastCode, signIn, saloon, addProvider, addStaff, customer, book };
+  return { origin, moveClock, call, pool, name, deps, one, clock, messages, emails, emailCode, state, lastCode, signIn, saloon, addProvider, addStaff, customer, book };
 }
 export const MON_8 = '2027-01-04T08:00:00+03:00';
 export const MON_9 = '2027-01-04T09:00:00+03:00';

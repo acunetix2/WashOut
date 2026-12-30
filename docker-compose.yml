@@ -12,8 +12,5 @@ services:
       test: ["CMD-SHELL", "pg_isready -U washout"]
       interval: 3s
       retries: 20
-  redis:
-    image: redis:7-alpine
-    ports: ["127.0.0.1:6389:6379"]
 volumes:
   pgdata:

@@ -142,7 +142,10 @@ export function authRoutes(deps: Deps, auth: Auth) {
   }
   const limitTries = (req: Request) => rateLimit(deps, `verify-ip:${req.ip}`, 400, 900);
   /** Email is sent after replying, so neither the answer nor its speed shows whether an account exists. */
-  const later = (work: Promise<unknown>) => { work.catch((e) => { if (!deps.quiet) console.error('email', e instanceof Error ? e.message : e); }); };
+  const later = (work: Promise<unknown>) => {
+    const done = work.catch((e) => { if (!deps.quiet) console.error('after reply', e instanceof Error ? e.message : e); });
+    deps.background?.(done);
+  };
   const emailInUse = async (email: string) => !!(await deps.pool.query('SELECT 1 FROM users WHERE email = $1', [email])).rowCount;
 
   // Phone

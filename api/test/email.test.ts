@@ -7,7 +7,7 @@ import { startApi } from './helper.ts';
 const api = await startApi();
 const post = (path: string, body: unknown, token?: string) => api.call('POST', path, body, token);
 const put = (path: string, body: unknown, token?: string) => api.call('PUT', path, body, token);
-const skipWait = async () => { for (const k of await api.redis.keys(`${api.name}:rl:otp-gap:*`)) await api.redis.del(k); };
+const skipWait = () => api.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'otp-gap:%'`);
 const PASSWORD = 'clean car 42';
 async function signUp(email: string, password = PASSWORD) {
   assert.equal((await post('/v1/auth/email/sign-up', { email })).status, 200);

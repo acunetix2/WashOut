@@ -1,7 +1,12 @@
 {
   "name": "washout",
   "private": true,
-  "workspaces": ["api", "packages/*", "apps/business", "apps/admin"],
+  "workspaces": [
+    "api",
+    "packages/*",
+    "apps/business",
+    "apps/admin"
+  ],
   "scripts": {
     "db:up": "docker compose up -d --wait",
     "tokens": "node packages/tokens/build.mjs",
@@ -11,5 +16,8 @@
     "business": "npm run dev -w @washout/business",
     "business:screens": "npm run screens -w @washout/business",
     "test:api": "npm test -w api"
+  },
+  "devDependencies": {
+    "@neon/config": "^1.20.2"
   }
 }

@@ -29,3 +29,12 @@ test('a vehicle with an active booking cannot be removed', async () => {
   assert.equal((await api.book(c, p, MON_8)).status, 201);
   assert.equal((await api.call('DELETE', `/v1/vehicles/${c.vehicleId}`, undefined, c.token)).body.error.code, 'VEHICLE_IN_USE');
 });
+test('a new database has the vehicle types, and a type nobody priced cannot be booked', async () => {
+  const types = (await api.call('GET', '/v1/vehicle-categories')).body.items as { id: string; name: string }[];
+  assert.deepEqual(types.slice(0, 3).map((t) => t.name), ['Saloon', 'SUV', 'Pickup']);
+  for (const name of ['Matatu', 'Lorry', 'Motorbike', 'Tractor', 'Other equipment']) assert.ok(types.some((t) => t.name === name), name);
+  const u = await api.signIn(), p = await api.addProvider();
+  const v = await api.call('POST', '/v1/vehicles', { registration: 'KTCB 123A', make: 'Massey Ferguson', model: '385', categoryId: types.find((t) => t.name === 'Tractor')!.id }, u.token);
+  assert.equal(v.status, 201);
+  assert.ok((await api.book({ ...u, vehicleId: v.body.id }, p, MON_8)).status >= 400);
+});
