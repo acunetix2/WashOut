@@ -195,9 +195,12 @@ class _ResultPainter extends CustomPainter {
 
 /// Drag the thumb to the end to confirm. Screen readers and keyboards get a normal button.
 class SwipeButton extends StatefulWidget {
-  const SwipeButton(this.label, {super.key, required this.action, required this.onConfirm, required this.icon, this.loading = false});
+  const SwipeButton(this.label, {super.key, required this.action, required this.onConfirm, required this.icon, this.loading = false, this.busy = 'Booking…'});
   /// [label] is shown on the track; [action] is what assistive technology announces.
   final String label, action;
+
+  /// Shown while [loading].
+  final String busy;
   final VoidCallback onConfirm;
   final IconData icon;
   final bool loading;
@@ -244,7 +247,7 @@ class _SwipeButtonState extends State<SwipeButton> with SingleTickerProviderStat
                   Positioned.fill(left: _thumb + 12, right: 16, child: Opacity(opacity: (1 - _c.value * 1.8).clamp(0, 1),
                       child: Center(child: Text(widget.label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
                           textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5), style: T.strong)))),
-                  if (widget.loading) Center(child: Text('Booking…', style: T.strong)),
+                  if (widget.loading) Center(child: Text(widget.busy, style: T.strong)),
                   Positioned(left: _pad, top: _pad, bottom: _pad, width: _thumb, child: Transform.translate(offset: Offset(travel * _c.value, 0),
                       child: DecoratedBox(decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.circular(_height / 2)),
                           child: Center(child: widget.loading ? const WashLoader(size: 34, water: C.onPrimary, arc: Colors.white, label: null) : Icon(widget.icon, size: 26, color: C.onPrimary))))),

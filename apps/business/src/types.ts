@@ -56,8 +56,8 @@ export interface AdminBookingRow {
   businessId: string; businessName: string; businessPhone: string | null; locationName: string; area: string; bayName: string; customerId: string | null; customerName: string | null; customerPhone: string | null;
 }
 export interface AdminBooking extends AdminBookingRow { canCancel: boolean; services: { name: string; priceKes: number; durationMinutes: number }[]; events: { type: string; status: Status; at: string; role: string | null; by: string | null; reason: string | null }[] }
-export interface Settings { bookingsOpen: boolean; registrationsOpen: boolean; maintenance: boolean; maintenanceMessage: string; maxOpenBookings: number | null; supportPhone: string | null }
-export interface AdminControls { settings: Settings; defaultSupportPhone: string | null; vehicleTypes: { id: string; name: string; active: boolean; vehicles: number }[] }
+export interface Settings { bookingsOpen: boolean; registrationsOpen: boolean; paymentsOpen: boolean; maintenance: boolean; maintenanceMessage: string; maxOpenBookings: number | null; supportPhone: string | null }
+export interface AdminControls { settings: Settings; defaultSupportPhone: string | null; payments: 'off' | 'test' | 'live'; vehicleTypes: { id: string; name: string; active: boolean; vehicles: number }[] }
 export interface AdminStatus {
   checkedAt: string; startedAt: string; range: 'day' | 'quarter'; databaseMb: number; history: { service: string; at: string; ok: number; failed: number; ms: number | null }[]; errors: { id: string; service: string; message: string; at: string }[];
   services: { id: string; state: 'ok' | 'problem' | 'unknown' | 'off'; detail: string | null; lastOkAt: string | null; lastErrorAt: string | null; lastError: string | null; errors: number }[];

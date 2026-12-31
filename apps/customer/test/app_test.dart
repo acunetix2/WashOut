@@ -10,15 +10,17 @@ import 'package:washout/data/format.dart';
 import 'package:washout/data/google.dart';
 import 'package:washout/data/models.dart';
 import 'package:washout/data/unlock.dart';
+import 'package:washout/data/wallet.dart';
 import 'package:washout/main.dart';
 import 'package:washout/screens/auth.dart';
 import 'package:washout/screens/bookings.dart';
 import 'package:washout/screens/contact.dart';
-import 'package:washout/screens/preview.dart';
 import 'package:washout/screens/profile.dart';
 import 'package:washout/screens/provider_detail.dart';
 import 'package:washout/screens/recovery.dart';
+import 'package:washout/screens/shell.dart';
 import 'package:washout/screens/unlock.dart';
+import 'package:washout/screens/wallet.dart';
 import 'package:washout/theme/theme.dart';
 import 'package:washout/widgets/buttons.dart';
 import 'package:washout/widgets/common.dart';
@@ -77,7 +79,7 @@ final vehicle = {'id': 'v1', 'registration': 'KDL 123A', 'make': 'Toyota', 'mode
 typedef Handler = Object? Function(http.Request);
 http.Response reply(Object? body, [int status = 200]) => http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
 
-AppState stateWith(Map<String, Handler> routes, {String? token = 'refresh', MemoryStore? store, FakeUnlock? unlock, FakeGoogle? google}) => AppState(unlock: unlock ?? FakeUnlock(), google: google, Api(
+AppState stateWith(Map<String, Handler> routes, {String? token = 'refresh', MemoryStore? store, FakeUnlock? unlock, FakeGoogle? google, Wallet? wallet}) => AppState(wallet: wallet, unlock: unlock ?? FakeUnlock(), google: google, Api(
       base: 'http://test', store: store ?? MemoryStore(token),
       client: MockClient((r) async {
         final h = routes['${r.method} ${r.url.path}'];
@@ -331,11 +333,146 @@ void main() {
     phone(t, const Size(320, 640));
     final s = stateWith({}, token: null, google: FakeGoogle(null));
     for (final w in [const SignInScreen(), const SignInScreen(start: 'a@b.co'), const SignInScreen(create: true, start: 'a@b.co'), const RecoveryScreen(), const RecoveryEmailScreen(password: true),
-        const LockScreen(), const OfferUnlockScreen(), const AddPhoneScreen(), const ChangeContactScreen(email: true), const AccountScreen(),
-        PaymentScreen(Booking(booking('confirmed'))), PaymentOverviewScreen(Booking(booking('confirmed')), PayWith.card)]) {
+        const LockScreen(), const OfferUnlockScreen(), const AddPhoneScreen(), const ChangeContactScreen(email: true), const AccountScreen()]) {
       await t.pumpWidget(host(s, w, scale: 1.6)); await t.pump(const Duration(milliseconds: 500));
       expect(t.takeException(), null, reason: '$w');
       await t.pumpWidget(const SizedBox());
     }
+  });
+  test('wallet: one booking is never paid twice, and cancelling a paid one refunds it', () async {
+    final w = PracticeWallet(), b = Booking(booking('confirmed'));
+    addTearDown(w.dispose);
+    expect(w.isDue(Booking(booking('pending_confirmation'))), false);
+    final first = await w.pay(b, PayWith.mpesa);
+    expect((await w.pay(b, PayWith.card)).id, first.id, reason: 'one is already waiting');
+    w.finish(first.id, paid: false);
+    expect(w.isDue(b), true);
+    final cash = await w.pay(b, PayWith.cash);
+    expect((cash.state, w.isDue(b), w.canPay(b)), (PayState.atWash, false, true));
+    final second = await w.pay(b, PayWith.mpesa);
+    expect(w.payments.length, 2, reason: 'paying in the app replaces paying on arrival');
+    // Cancelled while the payment is still waiting: it is refunded as soon as it goes through.
+    w.sync([Booking(booking('cancelled'))]);
+    expect(w.byId(second.id)!.state, PayState.waiting);
+    w.finish(second.id, paid: true);
+    expect(w.byId(second.id)!.state, PayState.refunding);
+    expect(receiptText(w.byId(second.id)!, practice: true), startsWith('PRACTICE RECEIPT. No money was paid.'));
+    w.clear();
+    expect(w.payments, isEmpty);
+  });
+  testWidgets('no wallet in normal builds', (t) async {
+    phone(t);
+    await t.pumpWidget(WashOutApp(state: stateWith({}))); await t.pumpAndSettle();
+    expect(find.text('Wallet'), findsNothing);
+    await t.pumpWidget(host(stateWith({'GET /v1/bookings/b1': (_) => booking('confirmed')}), const BookingScreen(id: 'b1'))); await t.pumpAndSettle();
+    expect(find.text('Total'), findsOneWidget);
+    expect(find.textContaining('Pay '), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('wallet: fail, try again, pay, then see the receipt and the refund', (t) async {
+    phone(t);
+    var status = 'confirmed';
+    final w = PracticeWallet(), s = stateWith({'GET /v1/bookings': (_) => {'items': [booking(status)]}}, wallet: w);
+    addTearDown(w.dispose);
+    Future<void> wait() async { for (var i = 0; i < 6; i++) { await t.pump(const Duration(milliseconds: 100)); } }
+    Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pump(); await t.tap(f); await wait(); }
+    Future<void> payNow() async { await tap(find.text('Continue')); await t.drag(find.byIcon(I.forward), const Offset(400, 0)); await wait(); }
+    await t.pumpWidget(host(s, const Shell())); await s.start(); await wait();
+    await tap(find.text('Wallet'));
+    expect(find.text('KES 350'), findsOneWidget);
+    await tap(find.text('Pay now')); expect(find.text('+254 712 345 678'), findsOneWidget);
+    await payNow();
+    expect(find.text('Check your phone'), findsOneWidget);
+    await tap(find.text('See a failed payment instead'));
+    expect(find.text("Payment didn't go through"), findsOneWidget);
+    await tap(find.text('Try again')); await payNow();
+    await t.pump(const Duration(seconds: 7)); await wait();
+    expect(find.text('Payment received'), findsOneWidget);
+    await tap(find.text('Done'));
+    expect(find.text("You're all paid up"), findsOneWidget, reason: 'every paying page closed together');
+    status = 'cancelled'; s.touched(); await wait();
+    await tap(find.text('Refund on its way'));
+    expect(find.text('Receipt'), findsOneWidget);
+    await t.pump(const Duration(seconds: 21)); await wait();
+    expect(find.text('Refunded'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('wallet screens fit a small phone with double-size text', (t) async {
+    phone(t, const Size(320, 640));
+    final w = PracticeWallet(), b = Booking(booking('confirmed'));
+    addTearDown(w.dispose);
+    final s = stateWith({'GET /v1/bookings': (_) => {'items': [booking('confirmed'), {...booking('confirmed'), 'id': 'b2'}]}, 'GET /v1/bookings/b2': (_) => {...booking('confirmed'), 'id': 'b2'}}, wallet: w);
+    final failed = await w.pay(b, PayWith.mpesa, phone: '+254712345678'); w.finish(failed.id, paid: false);
+    final paid = await w.pay(b, PayWith.card); w.finish(paid.id, paid: true); w.sync([Booking(booking('cancelled'))]);
+    final waiting = await w.pay(Booking({...booking('confirmed'), 'id': 'b3'}), PayWith.mpesa, phone: '+254712345678');
+    for (final x in [const Shell(), const WalletScreen(), PaymentScreen(b), PaymentOverviewScreen(b, PayWith.card), PaymentOverviewScreen(b, PayWith.mpesa), const MpesaNumberScreen(),
+        PaymentStatusScreen(failed.id), PaymentStatusScreen(paid.id), PaymentStatusScreen(waiting.id), ReceiptScreen(paid.id), const ActivityScreen(), const PayMethodsScreen(), const RewardsScreen(), const BookingScreen(id: 'b2')]) {
+      await t.pumpWidget(host(s, x, scale: 2)); await t.pump(const Duration(milliseconds: 500));
+      expect(t.takeException(), null, reason: '$x');
+      await t.pumpWidget(const SizedBox());
+    }
+    w.clear();
+  });
+  Json payment(String status, {String method = 'mpesa', String? page}) => {
+        'id': 'pay1', 'reference': 'WP-1', 'booking': booking('confirmed'), 'amountKes': 350, 'method': method, 'status': status, 'test': false, 'phone': null, 'checkoutUrl': page,
+        'createdAt': '2027-01-03T05:00:00.000Z', 'paidAt': status == 'paid' ? '2027-01-03T05:01:00.000Z' : null, 'refundStartedAt': null, 'refundedAt': null,
+      };
+  Api walletApi(Map<String, Handler> routes) => stateWith(routes).api;
+  testWidgets('real wallet: hidden until payments open, then pays through the server', (t) async {
+    phone(t);
+    var open = false, status = 'waiting';
+    final asked = <Json>[], items = <Json>[];
+    final routes = <String, Handler>{
+      'GET /v1/bookings': (_) => {'items': [booking('confirmed')]},
+      'GET /v1/wallet': (_) => {'open': open, 'test': false, 'items': items},
+      'POST /v1/bookings/b1/pay': (r) { asked.add(jsonDecode(r.body) as Json); return payment('waiting'); },
+      'GET /v1/payments/pay1': (_) => payment(status),
+    };
+    final w = ApiWallet(walletApi(routes)), s = stateWith(routes, wallet: w);
+    Future<void> wait() async { for (var i = 0; i < 6; i++) { await t.pump(const Duration(milliseconds: 100)); } }
+    Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pump(); await t.tap(f); await wait(); }
+    await t.pumpWidget(host(s, const Shell())); await s.start(); await wait();
+    expect(find.text('Wallet'), findsNothing);
+    await tap(find.text('Profile'));
+    open = true; await w.refresh(); await wait();
+    expect(find.text('Asha'), findsOneWidget, reason: 'the wallet appearing leaves people where they were');
+    await tap(find.text('Wallet')); expect(find.textContaining('Practice'), findsNothing);
+    await tap(find.text('Pay now')); await tap(find.text('Continue'));
+    await t.drag(find.byIcon(I.forward), const Offset(400, 0)); await wait();
+    expect(asked, [{'method': 'mpesa', 'phone': '+254712345678', 'expectedKes': 350}]);
+    expect(find.text('Check your phone'), findsOneWidget);
+    status = 'paid'; await t.pump(const Duration(seconds: 4)); await wait();
+    expect(find.text('Payment received'), findsOneWidget);
+    await s.signOut(); await wait();
+    expect((w.payments.length, w.open), (0, false), reason: 'the next person sees nothing');
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('real wallet: a refusal is shown, and a lost answer does not start a second payment', (t) async {
+    phone(t);
+    Object? answer = reply({'error': {'code': 'PRICE_CHANGED', 'message': 'The price is now KES 400.'}}, 409);
+    var tries = 0;
+    final items = <Json>[];
+    final w = ApiWallet(walletApi({
+      'GET /v1/wallet': (_) => {'open': true, 'test': true, 'items': items},
+      'POST /v1/bookings/b1/pay': (_) { tries++; if (answer == null) { items.add(payment('waiting')); throw const SocketException('lost'); } return answer; },
+      'GET /v1/payments/pay1': (_) => payment('waiting'),
+    }));
+    await w.refresh();
+    Future<void> swipe() async { await t.drag(find.byIcon(I.forward), const Offset(400, 0)); for (var i = 0; i < 8; i++) { await t.pump(const Duration(milliseconds: 100)); } }
+    await t.pumpWidget(host(stateWith({}, wallet: w), PaymentOverviewScreen(Booking(booking('confirmed')), PayWith.mpesa))); await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Practice'), findsOneWidget, reason: 'test mode says so');
+    await swipe(); expect(find.text('The price is now KES 400.'), findsOneWidget);
+    answer = null; await swipe();
+    expect((tries, find.text('Check your phone').evaluate().length), (2, 1));
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('card page can be opened again or swapped, and fits large text', (t) async {
+    phone(t, const Size(320, 640));
+    final w = ApiWallet(walletApi({'GET /v1/wallet': (_) => {'open': true, 'test': false, 'items': [payment('waiting', method: 'card', page: 'https://checkout.paystack.com/x')]}}));
+    await w.refresh();
+    await t.pumpWidget(host(stateWith({}, wallet: w), const PaymentStatusScreen('pay1'), scale: 2)); await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Finish on the card page'), findsOneWidget);
+    expect(t.takeException(), null);
+    await t.pumpWidget(const SizedBox());
   });
 }

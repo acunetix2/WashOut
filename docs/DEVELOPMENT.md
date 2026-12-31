@@ -66,7 +66,9 @@ Better Auth (`api/src/lib/betterAuth.ts`) owns accounts, sessions, passwords and
 - `EMAIL_PROVIDER=console` prints emails in the API log. `resend` sends real email through Resend (`api/src/lib/email.ts`) and needs `RESEND_API_KEY` and `EMAIL_FROM`, on a domain verified in Resend. Production does not start with either provider set to `console`.
 - `BETTER_AUTH_API_KEY` turns on the Better Auth dashboard (`@better-auth/infra`). It sends account and sign-in data to dash.better-auth.com, so it is off until set.
 
-Payment and check-in are Release 2 previews. Show them with `--dart-define=PREVIEW_RELEASE_2=true`.
+The wallet and vehicle check-in are Release 2. Show them with `--dart-define=PREVIEW_RELEASE_2=true`. Wallet payments are practice only: they stay in the phone's memory (`lib/data/wallet.dart`), take no money and are gone when the app closes.
+
+Real payments go through Paystack (`api/src/lib/paystack.ts`, `api/src/modules/payments.ts`). Set `PAYSTACK_SECRET_KEY` in `api/.env`, set the webhook address in Paystack to `<API address>/v1/payments/webhook`, then turn on "Customers can pay in the app" in the admin portal under Controls. The Wallet tab then appears in normal builds. With an `sk_test_` key no money moves and the app says so. Cancelling a paid booking refunds it automatically.
 The M-Pesa logo comes from Wikimedia Commons and is a trademark: get Safaricom's approval before launch.
 
 ## Business portal

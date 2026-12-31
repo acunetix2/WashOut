@@ -5,6 +5,8 @@ import type { Deps } from './context.ts';
 export const settingsSchema = z.object({
   bookingsOpen: z.boolean().default(true),
   registrationsOpen: z.boolean().default(true),
+  /** Paying in the customer app. Needs a Paystack key as well. */
+  paymentsOpen: z.boolean().default(false),
   maintenance: z.boolean().default(false),
   maintenanceMessage: z.string().trim().max(160).default(''),
   /** Bookings one customer may have open at once. Null means no limit. */

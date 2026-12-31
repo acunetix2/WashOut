@@ -29,6 +29,8 @@ abstract final class I {
   static const plus = IconData(0xe3d4, fontFamily: 'PhosphorBold'), cancelled = IconData(0xe4f8, fontFamily: 'PhosphorFill'), verified = IconData(0xe606, fontFamily: 'PhosphorFill');
   static const fingerprint = IconData(0xe23e, fontFamily: 'PhosphorRegular'), mail = IconData(0xe218, fontFamily: 'PhosphorRegular'), lock = IconData(0xe2fa, fontFamily: 'PhosphorRegular');
   static const eye = IconData(0xe220, fontFamily: 'PhosphorRegular'), eyeOff = IconData(0xe224, fontFamily: 'PhosphorRegular'), card = IconData(0xe1d2, fontFamily: 'PhosphorFill');
+  static const wallet = IconData(0xe68a, fontFamily: 'PhosphorRegular'), walletOn = IconData(0xe68a, fontFamily: 'PhosphorFill'), receipt = IconData(0xe3ec, fontFamily: 'PhosphorFill');
+  static const gift = IconData(0xe276, fontFamily: 'PhosphorFill'), share = IconData(0xe408, fontFamily: 'PhosphorRegular'), refund = IconData(0xe038, fontFamily: 'PhosphorBold');
   static const directions = IconData(0xe39c, fontFamily: 'PhosphorRegular'), photo = IconData(0xe2ca, fontFamily: 'PhosphorRegular');
 }
 
@@ -318,6 +320,34 @@ class InlineError extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// A short warning that stays on the page.
+class Notice extends StatelessWidget {
+  const Notice(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: Space.md), padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: C.warningSoft, borderRadius: BorderRadius.circular(Radii.field)),
+        child: Row(children: [const Icon(I.warning, size: 20, color: C.warningText), const SizedBox(width: Space.sm), Expanded(child: Text(text, style: T.label.copyWith(color: C.warningText)))]),
+      );
+}
+
+/// Round-ended choices in a row that scrolls sideways.
+class ChoiceChips extends StatelessWidget {
+  const ChoiceChips(this.options, {super.key, required this.value, required this.onChanged});
+  final List<String> options;
+  final int value;
+  final ValueChanged<int> onChanged;
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, child: Row(children: [
+        for (final (i, t) in options.indexed) Padding(padding: const EdgeInsets.only(right: Space.sm), child: Semantics(button: true, selected: value == i, child: Material(
+          color: value == i ? C.navy : C.card, shape: StadiumBorder(side: BorderSide(color: value == i ? C.navy : C.fieldBorder)), clipBehavior: Clip.antiAlias,
+          child: InkWell(onTap: () => onChanged(i), child: Container(constraints: const BoxConstraints(minHeight: Sizes.touch), padding: const EdgeInsets.symmetric(horizontal: Space.md), alignment: Alignment.center,
+              child: Text(t, style: T.label.copyWith(color: value == i ? Colors.white : C.heading)))),
+        ))),
+      ]));
 }
 
 class WashHeader extends StatelessWidget {

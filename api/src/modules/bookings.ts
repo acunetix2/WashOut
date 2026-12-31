@@ -67,11 +67,13 @@ export async function assertSlot(db: Db, loc: any, startsAt: Date, duration: num
   if (!slot) throw new ApiError(409, 'OUTSIDE_HOURS', "The car wash can't take a booking at that time. Please choose another.");
   if (!slot.available) throw slotTaken();
 }
+export const bookingsWhere = async (deps: Deps, where: string, args: unknown[]) =>
+  (await deps.pool.query(`${SELECT} WHERE ${where}`, args)).rows.map((x) => present(x, deps));
+
 export function bookingRoutes(deps: Deps) {
   const r = Router();
   const auth = requireUser(deps);
-  const load = async (where: string, args: unknown[]) =>
-    (await deps.pool.query(`${SELECT} WHERE ${where}`, args)).rows.map((x) => present(x, deps));
+  const load = (where: string, args: unknown[]) => bookingsWhere(deps, where, args);
   const mine = async (id: string, userId: string) => {
     const [b] = await load('k.id = $1 AND k.customer_id = $2', [id, userId]);
     if (!b) throw notFound('Booking');

@@ -16,7 +16,8 @@ bool reduceMotion(BuildContext c) => MediaQuery.disableAnimationsOf(c);
 Duration motion(BuildContext c, Duration d) => reduceMotion(c) ? Duration.zero : d;
 
 /// A short slide and fade. With reduced motion on, screens change instantly.
-Route<R> screenRoute<R>(Widget screen) => PageRouteBuilder<R>(
+Route<R> screenRoute<R>(Widget screen, {String? name}) => PageRouteBuilder<R>(
+      settings: RouteSettings(name: name),
       transitionDuration: Motion.screen,
       reverseTransitionDuration: Motion.state,
       pageBuilder: (_, _, _) => screen,

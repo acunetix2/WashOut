@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { type Mail, render } from './emailTemplate.ts';
 import { supportPhone } from './settings.ts';
+import type { PaymentGateway } from './paystack.ts';
 import type { Storage } from './storage.ts';
 
 export type SmsSender = (phone: string, text: string) => Promise<void>;
@@ -14,6 +15,8 @@ export interface Deps {
   localPhotos?: boolean;
   /** Google client IDs whose sign-ins are accepted. Off when missing. Tests replace the check. */
   google?: { clientIds: string[]; verifyIdToken?: (token: string) => Promise<boolean> };
+  /** Paystack. Paying in the app is off when missing. */
+  payments?: PaymentGateway;
   now: () => Date;
   authSecret: string;
   supportPhone?: string;

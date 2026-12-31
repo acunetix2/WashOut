@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 
-export type Service = 'api' | 'sms' | 'email' | 'photos';
+export type Service = 'api' | 'sms' | 'email' | 'photos' | 'payments';
 const KEEP_DAYS = 30;
 
 /** Phone numbers and emails are taken out, in case a provider repeats one in its error. */

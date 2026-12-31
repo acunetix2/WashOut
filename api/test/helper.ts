@@ -11,7 +11,7 @@ import { migrate } from '../src/db/migrate.ts';
 const base = process.env.TEST_DATABASE_URL ?? 'postgres://washout:washout_local@127.0.0.1:5442/washout';
 
 /** A real API on its own throwaway database, with a controllable clock and captured SMS. */
-export async function startApi(now = '2027-01-04T06:00:00+03:00') {
+export async function startApi(now = '2027-01-04T06:00:00+03:00', more: Partial<Deps> = {}) {
   const name = `washout_test_${randomBytes(5).toString('hex')}`;
   const admin = new pg.Client({ connectionString: base });
   await admin.connect();
@@ -36,6 +36,7 @@ export async function startApi(now = '2027-01-04T06:00:00+03:00') {
     quiet: true,
     email: async (to, subject, text) => { emails.push({ to, subject, text }); },
     sms: async (phone, text) => { if (state.smsFails) throw new Error('down'); messages.push({ phone, text }); },
+    ...more,
   };
   const app = createApp(deps);
   // TEST_FETCH=1 sends every call through the adapter the Neon Function uses.

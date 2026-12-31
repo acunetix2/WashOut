@@ -17,6 +17,7 @@ import { adminOpsRoutes } from './modules/adminOps.ts';
 import { adminSystemRoutes } from './modules/adminSystem.ts';
 import { businessRoutes } from './modules/business.ts';
 import { businessBookingRoutes } from './modules/businessBookings.ts';
+import { paymentRoutes } from './modules/payments.ts';
 import { notificationRoutes } from './modules/notifications.ts';
 import { providerRoutes } from './modules/providers.ts';
 import { vehicleRoutes } from './modules/vehicles.ts';
@@ -41,7 +42,7 @@ export function createApp(deps: Deps) {
     res.on('finish', () => count(deps.pool, 'api', res.statusCode < 500 || res.locals.closed === true, performance.now() - at, deps.background));
     next();
   });
-  app.use(express.json({ limit: '100kb' }));
+  app.use(express.json({ limit: '100kb', verify: (req, _res, buf) => { if (req.url === '/v1/payments/webhook') (req as unknown as { rawBody: Buffer }).rawBody = buf; } }));
   if (deps.localPhotos || deps.storage === localStorage) app.use('/media', express.static(localMedia, { maxAge: '1d', index: false }));
   app.get('/health', async (_req, res) => {
     await deps.pool.query('SELECT 1');
@@ -50,13 +51,13 @@ export function createApp(deps: Deps) {
   app.get('/v1/support', async (_req, res) => { res.json({ phone: await supportPhone(deps) }); });
   // Signing in, account details and the admin pages keep working, so WashOut can turn this off again.
   app.use('/v1', async (req, res, next) => {
-    if (/^\/(auth|me|admin)(\/|$)|^\/business\/me$/.test(req.path)) return next();
+    if (/^\/(auth|me|admin)(\/|$)|^\/business\/me$|^\/payments\/webhook$/.test(req.path)) return next();
     const s = await settings(deps);
     res.locals.closed = s.maintenance;
     if (s.maintenance) throw new ApiError(503, 'MAINTENANCE', s.maintenanceMessage || 'WashOut is being updated. Please try again soon.');
     next();
   });
-  app.use('/v1', authRoutes(deps, auth), vehicleRoutes(deps), providerRoutes(deps), bookingRoutes(deps), notificationRoutes(deps),
+  app.use('/v1', paymentRoutes(deps), authRoutes(deps, auth), vehicleRoutes(deps), providerRoutes(deps), bookingRoutes(deps), notificationRoutes(deps),
     businessBookingRoutes(deps), businessRoutes(deps), adminRoutes(deps), adminOpsRoutes(deps), adminSystemRoutes(deps));
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Not found.')));
 

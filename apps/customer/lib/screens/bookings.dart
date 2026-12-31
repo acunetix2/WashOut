@@ -14,6 +14,7 @@ import 'notifications.dart';
 import 'provider_detail.dart';
 import 'shell.dart';
 import 'vehicles.dart';
+import 'wallet.dart';
 
 class BookingsScreen extends StatefulWidget {
   const BookingsScreen({super.key});
@@ -34,13 +35,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
         trailing: BellButton(onTap: () => Navigator.push(context, screenRoute(const NotificationsScreen()))),
         onRefresh: () async => _loader.currentState?.reload(),
         children: [
-          SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, child: Row(children: [
-            for (final (i, t) in _tabs.indexed) Padding(padding: const EdgeInsets.only(right: Space.sm), child: Semantics(button: true, selected: _tab == i, child: Material(
-              color: _tab == i ? C.navy : C.card, shape: StadiumBorder(side: BorderSide(color: _tab == i ? C.navy : C.fieldBorder)), clipBehavior: Clip.antiAlias,
-              child: InkWell(onTap: () => setState(() => _tab = i), child: Container(constraints: const BoxConstraints(minHeight: Sizes.touch), padding: const EdgeInsets.symmetric(horizontal: Space.md), alignment: Alignment.center,
-                  child: Text(t, style: T.label.copyWith(color: _tab == i ? Colors.white : C.heading)))),
-            ))),
-          ])),
+          ChoiceChips(_tabs, value: _tab, onChanged: (i) => setState(() => _tab = i)),
           const SizedBox(height: Space.md),
           Loader<List<Booking>>(
             key: _loader, refreshOn: _app.changes, skeleton: const SkeletonList(height: 200, count: 2),
@@ -126,6 +121,7 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
       if (!mounted) return;
       final moved = _b != null && _b!.status != b.status;
       setState(() { _b = b; _error = null; });
+      _app.wallet?.sync([b]);
       if (moved) _app.touched();
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e);
@@ -138,6 +134,7 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
     try {
       final b = Booking(await _app.api.post('/v1/bookings/${widget.id}/cancel') as Json);
       if (mounted) setState(() => _b = b);
+      _app.wallet?.sync([b]);
       _app.touched();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -160,6 +157,7 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
         if (b == null) _error == null ? const SkeletonList() : StatePanel.error(_error!, _load)
         else ...[
           if (_error != null) InlineError(messageOf(_error!)),
+          BookingPayment(b),
           AppCard(child: StatusTimeline(b)),
           const SizedBox(height: Space.md),
           const SectionTitle('Details'),

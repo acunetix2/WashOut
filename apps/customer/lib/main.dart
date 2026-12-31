@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'data/api.dart';
 import 'data/app_state.dart';
+import 'data/wallet.dart';
 import 'screens/auth.dart';
 import 'screens/contact.dart';
+import 'screens/preview.dart';
 import 'screens/shell.dart';
 import 'screens/unlock.dart';
 import 'theme/theme.dart';
@@ -11,7 +13,8 @@ import 'theme/theme.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  runApp(WashOutApp(state: AppState(Api())));
+  final api = Api();
+  runApp(WashOutApp(state: AppState(api, wallet: previewRelease2 ? PracticeWallet() : ApiWallet(api))));
 }
 
 class WashOutApp extends StatefulWidget {

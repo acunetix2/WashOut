@@ -24,6 +24,8 @@ export default defineConfig({
         SMS_PROVIDER: 'mobilesasa',
         MOBILESASA_API_TOKEN: required('MOBILESASA_API_TOKEN'),
         MOBILESASA_SENDER_ID: required('MOBILESASA_SENDER_ID'),
+        ...optional('PAYSTACK_SECRET_KEY'),
+        ...optional('PAYSTACK_WEBHOOK_SECRET'),
         EMAIL_PROVIDER: 'resend',
         RESEND_API_KEY: required('RESEND_API_KEY'),
         EMAIL_FROM: 'WashOut <updates@washout.aventorgo.xyz>',

@@ -19,10 +19,11 @@ export function adminSystemRoutes(deps: Deps) {
   // Controls
   const types = async () => (await deps.pool.query(
     `SELECT c.id, c.name, c.active, (SELECT count(*)::int FROM vehicles v WHERE v.category_id = c.id AND v.archived_at IS NULL) AS vehicles FROM vehicle_categories c ORDER BY c.sort, c.name`)).rows;
-  const controls = async () => ({ settings: await settings(deps), defaultSupportPhone: deps.supportPhone || null, vehicleTypes: await types() });
+  const controls = async () => ({ settings: await settings(deps), defaultSupportPhone: deps.supportPhone || null, vehicleTypes: await types(), payments: !deps.payments ? 'off' : deps.payments.test ? 'test' : 'live' });
   r.get('/admin/controls', ...can('controls'), async (_req, res) => { forgetSettings(deps); res.json(await controls()); });
   r.put('/admin/controls', ...can('controls'), async (req, res) => {
     const change = settingsSchema.partial().strict().parse(req.body), given = Object.fromEntries(Object.entries(change).filter(([k]) => k in req.body));
+    if (given.paymentsOpen && !deps.payments) throw new ApiError(409, 'NOT_CONNECTED', 'Connect Paystack first.');
     await inTransaction(deps.pool, async (db) => {
       await db.query(`INSERT INTO settings (key, value) VALUES ('platform', '{}') ON CONFLICT DO NOTHING`);
       const before = settingsSchema.parse((await db.query(`SELECT value FROM settings WHERE key = 'platform' FOR UPDATE`)).rows[0].value);
@@ -72,7 +73,7 @@ export function adminSystemRoutes(deps: Deps) {
       deps.smsBalance ? deps.smsBalance().then((value) => ({ value }), failed) : null,
       // Whole hours, or whole days in Nairobi.
       deps.pool.query(`SELECT s.service, t.at AT TIME ZONE 'Africa/Nairobi' AS at, coalesce(sum(x.ok), 0)::int AS ok, coalesce(sum(x.failed), 0)::int AS failed, round(sum(x.total_ms) / nullif(sum(x.ok + x.failed), 0))::int AS ms
-        FROM unnest(ARRAY['api','database','sms','email','photos']) s(service)
+        FROM unnest(ARRAY['api','database','sms','email','photos','payments']) s(service)
         CROSS JOIN generate_series(date_trunc($1, now() AT TIME ZONE 'Africa/Nairobi') - $2::interval, date_trunc($1, now() AT TIME ZONE 'Africa/Nairobi'), ('1 ' || $1)::interval) t(at)
         LEFT JOIN service_stats x ON x.service = s.service AND date_trunc($1, x.hour AT TIME ZONE 'Africa/Nairobi') = t.at GROUP BY s.service, t.at ORDER BY t.at`, [step, range === 'day' ? '23 hours' : '89 days']),
     ]);
@@ -90,7 +91,7 @@ export function adminSystemRoutes(deps: Deps) {
         row('sms', { detail: balance ? ('failed' in balance ? "Couldn't read the SMS balance" : `SMS balance: ${balance.value}`) : null }),
         row('email'),
         row('photos', photo ? { state: wrong ? 'problem' : 'ok', detail: wrong ? photo.failed : `Answers in ${photo.ms} ms` } : {}),
-        { ...row('payments'), state: 'off' },
+        row('payments', deps.payments ? { detail: deps.payments.test ? 'Paystack test mode. No money moves.' : 'Paystack live' } : { state: 'off' }),
       ],
       errors: errors.rows, range, databaseMb: Math.round(info.rows[0].size / 104857.6) / 10,
       history: stats.rows,

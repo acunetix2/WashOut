@@ -40,7 +40,7 @@ class ProfileScreen extends StatelessWidget {
       _Group([
         _Item(I.help, 'Help and support', 'Get help or contact us', () => open(const HelpScreen())),
         _Item(I.doc, 'Privacy', 'What we store and why', () => open(const PrivacyScreen())),
-        if (previewRelease2) _Item(I.mobile, 'Release 2 preview', 'Payment and check-in designs', () => open(const PreviewScreen())),
+        if (previewRelease2) _Item(I.mobile, 'Release 2 preview', 'Vehicle check-in design', () => open(const PreviewScreen())),
       ]),
       const SizedBox(height: Space.lg),
       WashButton('Log out', look: ButtonLook.danger, icon: I.logout, onPressed: () async {

@@ -12,6 +12,7 @@ import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import 'provider_detail.dart';
 import 'shell.dart';
+import 'wallet.dart';
 
 enum ReviewResult { chooseAgain }
 
@@ -92,7 +93,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ])),
           const SizedBox(height: Space.md),
           BookingTerms(p),
-          Text('No payment is taken in the app.', style: T.small),
+          Text(AppScope.read(context).wallet?.open != true ? 'No payment is taken in the app.' : 'You can pay after the car wash confirms.', style: T.small),
         ],
       ),
     );
@@ -123,7 +124,9 @@ class BookedScreen extends StatelessWidget {
             DetailRow(I.ticket, 'Booking ID', b.reference), DetailRow(I.calendar, 'Date', dateOf(b.startsAt)), DetailRow(I.clock, 'Time', timeOf(b.startsAt)),
             DetailRow(I.car, 'Service', b.serviceNames), DetailRow(I.pin, 'Location', b.address),
           ]))),
-          const SizedBox(height: Space.lg),
+          const SizedBox(height: Space.md),
+          BookingPayment(b),
+          const SizedBox(height: Space.sm),
           EnterUp(delayMs: 420, child: big ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [view, const SizedBox(height: 12), home])
               : Row(children: [Expanded(child: home), const SizedBox(width: 12), Expanded(child: view)])),
         ])),

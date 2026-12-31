@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { consoleEmail, resendEmail } from './lib/email.ts';
 import { consoleSms, logFailures, mobileSasaBalance, mobileSasaSms } from './lib/sms.ts';
+import { paystack } from './lib/paystack.ts';
 import { localStorage, r2Storage, type R2Options } from './lib/storage.ts';
 
 const env = z.object({
@@ -24,6 +25,8 @@ const env = z.object({
   R2_SECRET_ACCESS_KEY: z.string().optional(),
   R2_BUCKET: z.string().optional(),
   R2_PUBLIC_URL: z.string().optional(),
+  PAYSTACK_SECRET_KEY: z.string().regex(/^sk_(test|live)_/, 'PAYSTACK_SECRET_KEY starts with sk_test_ or sk_live_').optional().or(z.literal('')),
+  PAYSTACK_WEBHOOK_SECRET: z.string().optional(),
   SUPPORT_PHONE: z.string().optional(),
 }).parse(process.env);
 
@@ -47,6 +50,7 @@ if (r2Set && r2Set < 5) throw new Error('Set all five R2_ values, or none');
 export const config = env;
 export const sms = smsSender();
 export const email = emailSender();
+export const payments = env.PAYSTACK_SECRET_KEY ? paystack({ secretKey: env.PAYSTACK_SECRET_KEY, webhookSecret: env.PAYSTACK_WEBHOOK_SECRET || undefined }) : undefined;
 export const smsBalance = env.SMS_PROVIDER === 'mobilesasa' ? mobileSasaBalance(env.MOBILESASA_API_TOKEN!) : undefined;
 /** Pictures go to Cloudflare R2 when it is set up, otherwise to a folder on this computer. */
 /** Loads a picture every email uses, the way a customer's phone would. */

@@ -61,6 +61,7 @@ test('a booking cancelled by WashOut frees the bay and tells both sides', async 
 test('controls change what customers can do straight away, and every change is recorded', async () => {
   const put = (body: object) => api.call('PUT', '/v1/admin/controls', body, admin.token), p = await api.addProvider({ bays: 3 }), c = await api.customer();
   assert.equal((await put({ nonsense: true })).status, 400);
+  assert.equal((await put({ paymentsOpen: true })).body.error.code, 'NOT_CONNECTED');
   await put({ bookingsOpen: false });
   assert.equal((await api.book(c, p, MON_9)).body.error.code, 'BOOKINGS_PAUSED');
   assert.deepEqual((await last('controls.changed')).details, { bookingsOpen: { from: true, to: false } });
@@ -109,11 +110,11 @@ test('the status page shows a failing service, then its recovery', async () => {
   down = false; await send();
   assert.equal((await sms()).state, 'ok');
   const { history } = (await get('/v1/admin/status', support.token)).body, now = (id: string, h = history) => h.filter((x: any) => x.service === id).at(-1);
-  assert.equal(history.length, 5 * 24);
+  assert.equal(history.length, 6 * 24);
   assert.deepEqual([now('sms').ok, now('sms').failed, now('email').ok, now('email').ms], [1, 1, 0, null]);
   assert.ok(now('api').ok > 5 && now('api').failed === 0);
   const days = (await get('/v1/admin/status?range=quarter', support.token)).body.history;
-  assert.deepEqual([days.length, now('sms', days).failed], [5 * 90, 1]);
+  assert.deepEqual([days.length, now('sms', days).failed], [6 * 90, 1]);
   await recordError(api.pool, 'api', 'Refused +254712345678 and a.b@example.com');
   const all = (await get('/v1/admin/status', support.token)).body;
   assert.deepEqual([all.errors[0].message, all.services.find((s: any) => s.id === 'payments').state], ['Refused [number] and [email]', 'off']);
