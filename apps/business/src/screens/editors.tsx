@@ -1,4 +1,4 @@
-import { Camera, Crosshair, Drop, PencilSimple, Plus } from '@phosphor-icons/react';
+import { Camera, Crosshair, Drop, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api.ts';
 import { useBusiness, useCategories } from '../business.tsx';
@@ -129,18 +129,27 @@ async function shrink(file: File): Promise<Blob> {
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(fail())), 'image/jpeg', 0.85));
 }
+const MAX_PHOTOS = 8;
+/** The first photo is the cover. The rest show when a customer opens the car wash. */
 export function PhotoPicker({ loc }: { loc: Location }) {
-  const { save: put } = useBusiness(), save = useSave(), toast = useToast(), input = useRef<HTMLInputElement>(null);
+  const { save: put } = useBusiness(), save = useSave(), toast = useToast(), input = useRef<HTMLInputElement>(null), [going, setGoing] = useState<string | null>(null), [asking, setAsking] = useState<string | null>(null);
+  const path = `/business/locations/${loc.id}/photos`, room = MAX_PHOTOS - loc.photos.length;
+  const add = (files: File[]) => save.run(async () => {
+    const chosen = files.slice(0, room);
+    try { for (const [i, f] of chosen.entries()) { if (chosen.length > 1) setGoing(`Adding ${i + 1} of ${chosen.length}`); await put('POST', path, await shrink(f)); } } finally { setGoing(null); }
+    toast(files.length > room ? `${plural(chosen.length, 'photo')} added. You can have ${MAX_PHOTOS}` : `${plural(chosen.length, 'photo')} added`);
+  });
   return (
     <div className="photo">
-      {loc.photoUrl ? <img src={loc.photoUrl} alt={`${loc.name} photo customers see`} /> : <button type="button" className="drop-zone" onClick={() => input.current?.click()}><Camera size={40} weight="fill" aria-hidden /><span>Add a photo of the front of your car wash</span></button>}
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => {
-        const f = e.target.files?.[0]; e.target.value = '';
-        if (f) save.run(async () => { await put('PUT', `/business/locations/${loc.id}/photo`, await shrink(f)); toast('Photo saved'); });
-      }} />
-      <p className="hint">Use a clear, recent photo of your own place, taken in daylight.</p>
-      <Problem>{save.error?.message}</Problem>
-      <Button kind="outline" icon={Camera} busy={save.busy} onClick={() => input.current?.click()}>{loc.photoUrl ? 'Change photo' : 'Choose photo'}</Button>
+      {loc.photos.length ? <ul className="shots">{loc.photos.map((p, i) => <li key={p.id}><img src={p.url} alt={`${loc.name}, photo ${i + 1}`} />
+        <div>{i === 0 ? <span className="chip good">Cover</span> : <Button kind="text" small disabled={save.busy} aria-label={`Use photo ${i + 1} as the cover`} onClick={() => save.run(async () => { await put('POST', `${path}/${p.id}/cover`, {}); toast('Cover changed'); })}>Use as cover</Button>}
+          {loc.photos.length > 1 && <IconButton icon={Trash} label={`Remove photo ${i + 1}`} disabled={save.busy} onClick={() => { save.setError(null); setAsking(p.id); }} />}</div></li>)}</ul>
+        : <button type="button" className="drop-zone" onClick={() => input.current?.click()}><Camera size={40} weight="fill" aria-hidden /><span>Add photos of your car wash</span></button>}
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) add(f); }} />
+      <p className="hint">Up to {MAX_PHOTOS} clear, recent photos of your own place. Show the front, the bays and the waiting area.</p>
+      {!asking && <Problem>{save.error?.message}</Problem>}
+      {room > 0 ? <Button kind="outline" icon={Camera} busy={save.busy} onClick={() => input.current?.click()}>{going ?? (loc.photos.length ? 'Add more photos' : 'Choose photos')}</Button> : <p className="muted">You have {MAX_PHOTOS} photos. Remove one to add another.</p>}
+      {asking && <Dialog title="Remove this photo?" onClose={() => setAsking(null)} footer={<><Problem>{save.error?.message}</Problem><Button wide kind="danger" busy={save.busy} onClick={() => save.run(async () => { await put('DELETE', `${path}/${asking}`, undefined); setAsking(null); toast('Photo removed'); })}>Remove photo</Button></>}><p>Customers won't see it any more.</p></Dialog>}
     </div>
   );
 }

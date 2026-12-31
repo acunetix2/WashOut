@@ -31,6 +31,7 @@ export function Controls() {
         {!ask && !type && <Problem>{save.message}</Problem>}
         <section className="card pad"><h2>What is open</h2><div className="flags">{FLAGS.map((f) => <div key={f.key}><Switch label={<><b>{f.label}</b><small>{f.key === 'paymentsOpen' ? PAY_NOTE[d.payments] : f.note}</small></>} on={d.settings[f.key]} disabled={save.busy || (f.key === 'paymentsOpen' && d.payments === 'off' && !d.settings.paymentsOpen)} onChange={(on) => { save.setError(null); if (on === f.safe) put({ [f.key]: on }, on ? `${f.label}: on` : `${f.label}: off`); else setAsk(f); }} /></div>)}</div></section>
         <Rules key={JSON.stringify(d.settings)} d={d} />
+        <Charges key={`${d.settings.commissionPercent} ${d.settings.monthlyPlanKes}`} d={d} />
         <section className="card pad"><h2>Vehicle types</h2><p>Car washes set a price for each type. A hidden type can't be chosen for new vehicles.</p>
           <ul className="events">{d.vehicleTypes.map((t) => <li key={t.id} className="mid"><div><b>{t.name}</b><small className="block">{plural(t.vehicles, 'vehicle')}{!t.active && ' · hidden'}</small></div><Button kind="text" aria-label={`Edit ${t.name}`} onClick={() => { save.setError(null); setType(t); }}>Edit</Button></li>)}</ul>
           <div className="row"><Button kind="outline" icon={Plus} onClick={() => { save.setError(null); setType({ id: null, name: '', active: true }); }}>Add vehicle type</Button></div></section>
@@ -40,6 +41,16 @@ export function Controls() {
           <Field label="Name" value={type.name} onText={(name) => setType({ ...type, name })} maxLength={40} error={save.field('name')} autoFocus /><Switch label="Customers and car washes can choose it" on={type.active} onChange={(active) => setType({ ...type, active })} /></Dialog>}
       </div>}</Load>
     </>
+  );
+}
+function Charges({ d }: { d: AdminControls }) {
+  const s = d.settings, [v, set] = useState({ percent: String(s.commissionPercent), monthly: s.monthlyPlanKes?.toString() ?? '' }), cache = useQueryClient(), save = useSave(), toast = useToast();
+  return (
+    <form className="card pad stack" noValidate onSubmit={(e) => { e.preventDefault(); save.run(async () => { cache.setQueryData(['admin', 'controls'], await api('PUT', '/admin/controls', { commissionPercent: v.percent === '' ? null : Number(v.percent), monthlyPlanKes: v.monthly ? Number(v.monthly) : null })); toast('Charges saved'); }); }}><h2>What car washes pay you</h2>
+      <Field label="Commission on each wash paid in the app" unit="%" inputMode="decimal" hint="Use 0 for none. Applies to new payments only. Walk-ins and washes paid at the car wash are never charged." value={v.percent} onText={(percent) => set({ ...v, percent: percent.replace(/[^\d.]/g, '').slice(0, 4) })} error={save.field('commissionPercent')} />
+      <Field label="Monthly plan price" unit="KES" inputMode="numeric" hint="A car wash can pay this instead of commission. Leave empty to offer commission only." value={v.monthly} onText={(m) => set({ ...v, monthly: m.replace(/\D/g, '').slice(0, 6) })} error={save.field('monthlyPlanKes')} />
+      <Problem>{save.message}</Problem><div><Button type="submit" kind="outline" busy={save.busy}>Save charges</Button></div>
+    </form>
   );
 }
 function Rules({ d }: { d: AdminControls }) {
@@ -122,16 +133,17 @@ export function Team() {
 
 // Audit log
 const ACTION: Record<string, string> = {
-  'booking.cancelled': 'Cancelled a booking', 'business.created': 'Registered a business', 'business.submitted': 'Sent a business for review', 'business.approved': 'Approved a business', 'business.info_requested': 'Asked a business for more information', 'business.rejected': 'Did not approve a business', 'business.suspended': 'Suspended a business', 'business.closed': 'Closed a business',
+  'booking.cancelled': 'Cancelled a booking', 'business.created': 'Registered a business', 'business.submitted': 'Sent a business for review', 'business.approved': 'Approved a business', 'business.info_requested': 'Asked a business for more information', 'business.rejected': 'Did not approve a business', 'business.suspended': 'Suspended a business', 'business.closed': 'Closed a business', 'business.payout_changed': 'Changed payout details',
   'controls.changed': 'Changed controls', 'staff.invited': 'Invited a worker', 'staff.joined': 'Joined a car wash', 'staff.removed': 'Removed a worker', 'staff.role_changed': "Changed a worker's role", 'user.deleted': 'Deleted an account', 'user.suspended': 'Suspended a customer', 'user.restored': 'Restored a customer', 'user.role_changed': 'Changed a WashOut role', 'user.admin_added': 'Made someone an admin', 'user.admin_removed': 'Removed an admin',
   'vehicle_type.added': 'Added a vehicle type', 'vehicle_type.changed': 'Changed a vehicle type',
 };
-const SETTING: Record<string, string> = { bookingsOpen: 'Customers can book', registrationsOpen: 'New businesses can register', paymentsOpen: 'Customers can pay in the app', maintenance: 'Maintenance mode', maintenanceMessage: 'Maintenance message', maxOpenBookings: 'Upcoming bookings per customer', supportPhone: 'Support phone' };
+const SETTING: Record<string, string> = { bookingsOpen: 'Customers can book', registrationsOpen: 'New businesses can register', paymentsOpen: 'Customers can pay in the app', commissionPercent: 'Commission (%)', monthlyPlanKes: 'Monthly plan price (KES)', maintenance: 'Maintenance mode', maintenanceMessage: 'Maintenance message', maxOpenBookings: 'Upcoming bookings per customer', supportPhone: 'Support phone' };
 const say = (v: unknown) => (v === true ? 'on' : v === false ? 'off' : v === null || v === '' || v === undefined ? 'none' : String(v));
 function changes(a: AdminAudit): string[] {
   const d = a.details as Record<string, any> | null;
   if (!d) return [];
   if (a.action === 'controls.changed') return Object.entries(d).map(([k, v]) => `${SETTING[k] ?? k}: ${say(v?.from)} to ${say(v?.to)}`);
+  if (a.action === 'business.payout_changed') return [`Now ${d.to}, ending ${d.ending}`];
   if (a.action === 'user.role_changed') return [`${ROLE[d.from as PlatformRole]?.[0] ?? 'No role'} to ${ROLE[d.to as PlatformRole]?.[0] ?? 'no role'}`];
   if (a.action === 'vehicle_type.changed' && d.from && d.to) return [d.from.name !== d.to.name && `${d.from.name} to ${d.to.name}`, d.from.active !== d.to.active && (d.to.active ? 'Shown again' : 'Hidden')].filter((x) => !!x) as string[];
   return [];

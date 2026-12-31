@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { readdir, rm } from 'node:fs/promises';
+import { after, test } from 'node:test';
+import { localMedia } from '../src/lib/storage.ts';
 import { startApi, MON_9 } from './helper.ts';
 
 const api = await startApi();
@@ -85,4 +87,20 @@ test('a team member who deletes their account leaves the business running', asyn
   assert.equal((await remove(washer)).status, 204);
   assert.equal((await api.call('GET', `/v1/providers/${p.id}`)).status, 200);
   assert.deepEqual((await api.call('GET', `/v1/business/${p.businessId}/team`, undefined, owner.token)).body.staff.map((s: any) => s.role), ['owner']);
+});
+test('a profile picture replaces the old one, can be removed, and goes with the account', async () => {
+  const c = await api.customer(), JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]), folder = `${localMedia}people/${c.id}`;
+  after(() => rm(folder, { recursive: true, force: true }));
+  const send = (body: Buffer) => fetch(`${api.origin}/v1/me/photo`, { method: 'PUT', headers: { 'content-type': 'image/jpeg', authorization: `Bearer ${c.token}` }, body: new Uint8Array(body) });
+  assert.equal((await send(JPG)).status, 409, 'an account without a name has no profile yet');
+  await api.call('PUT', '/v1/me', { fullName: 'Njeri Kamau', acceptPrivacy: true }, c.token);
+  assert.equal((await send(Buffer.from('<script>'.repeat(40)))).status, 400);
+  const one = await (await send(JPG)).json() as { photoUrl: string }, two = await (await send(JPG)).json() as { photoUrl: string };
+  assert.match(two.photoUrl, /^\/media\/people\//); assert.notEqual(one.photoUrl, two.photoUrl);
+  assert.equal((await readdir(folder)).length, 1, 'the old one is removed');
+  assert.equal((await api.call('DELETE', '/v1/me/photo', undefined, c.token)).body.photoUrl, null);
+  assert.equal((await readdir(folder)).length, 0);
+  await send(JPG); await skipWait(); await remove(c);
+  for (let i = 0; i < 50 && (await readdir(folder)).length; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await readdir(folder)).length, 0, 'deleting the account removes the picture');
 });

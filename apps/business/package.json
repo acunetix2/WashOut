@@ -9,7 +9,8 @@
     "deploy": "npm run build && npx wrangler@4.159.0 deploy",
     "typecheck": "tsc --noEmit",
     "screens": "node tool/screens.mjs",
-    "screens:admin": "node tool/admin-screens.mjs"
+    "screens:admin": "node tool/admin-screens.mjs",
+    "screens:payments": "node tool/payments-screens.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -36,6 +36,7 @@ const SELECT = `
     k.location_id AS "providerId", b.name AS "providerName", b.phone AS "providerPhone", l.area, l.address, l.lat, l.lng,
     l.photo_path AS "photoPath",
     l.cancel_cutoff_minutes, l.reschedule_cutoff_minutes,
+    EXISTS (SELECT 1 FROM payout_accounts a WHERE a.business_id = b.id AND NOT a.test) AS live_payout,
     (SELECT json_agg(json_build_object('serviceId', s.service_id, 'name', s.name, 'kind', s.kind, 'priceKes', s.price_kes,
       'durationMinutes', s.duration_minutes) ORDER BY s.name) FROM booking_services s WHERE s.booking_id = k.id) AS services,
     (SELECT json_agg(json_build_object('type', e.type, 'status', e.to_status, 'at', e.created_at) ORDER BY e.id)
@@ -47,8 +48,9 @@ const mayChange = (status: string, startsAt: Date, cutoff: number | null, now: D
 
 function present(row: any, deps: Deps) {
   const now = deps.now();
-  const { cancel_cutoff_minutes: c, reschedule_cutoff_minutes: r, photoPath, ...rest } = row;
-  return { ...rest, photoUrl: photoPath ? deps.storage.url(photoPath) : null, canCancel: mayChange(row.status, row.startsAt, c, now), canReschedule: mayChange(row.status, row.startsAt, r, now) };
+  const { cancel_cutoff_minutes: c, reschedule_cutoff_minutes: r, live_payout: livePayout, photoPath, ...rest } = row;
+  // With a test key no money moves, so every car wash can be tried.
+  return { ...rest, payInApp: !!deps.payments && (deps.payments.test || livePayout), photoUrl: photoPath ? deps.storage.url(photoPath) : null, canCancel: mayChange(row.status, row.startsAt, c, now), canReschedule: mayChange(row.status, row.startsAt, r, now) };
 }
 
 export async function addEvent(db: Db, e: { bookingId: string; type?: string; from: string | null; to: string; actor: string; role: string; details?: object; at: Date }) {

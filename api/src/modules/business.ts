@@ -1,10 +1,10 @@
-import express, { Router } from 'express';
-import { randomUUID } from 'node:crypto';
+import { Router } from 'express';
 import { z } from 'zod';
 import { audit } from '../lib/audit.ts';
 import type { Db, Deps } from '../lib/context.ts';
 import { inTransaction } from '../lib/context.ts';
 import { ApiError, notFound } from '../lib/errors.ts';
+import { dropPictures, pictureBody, pictureOf, savePicture } from '../lib/pictures.ts';
 import { phoneSchema } from '../lib/phone.ts';
 import { rateLimit } from '../lib/rateLimit.ts';
 import { settings } from '../lib/settings.ts';
@@ -13,6 +13,7 @@ import { requirePhone, requireUser, userOf } from './auth.ts';
 import { HOLDS_BAY } from './availability.ts';
 import { abilities, member, type Role } from './staff.ts';
 
+const MAX_PHOTOS = 8;
 const text = (label: string, max: number) => z.string().trim().min(2, `Enter ${label}.`).max(max);
 const id = (v: unknown) => z.uuid().parse(v);
 const details = z.object({
@@ -52,7 +53,8 @@ export async function businessSetup(deps: Deps, businessId: string) {
          l.cancel_cutoff_minutes AS "cancelCutoffMinutes", l.reschedule_cutoff_minutes AS "rescheduleCutoffMinutes",
          coalesce((SELECT json_agg(json_build_object('weekday', weekday, 'opens', to_char(opens,'HH24:MI'), 'closes', to_char(closes,'HH24:MI')) ORDER BY weekday)
            FROM location_hours WHERE location_id = l.id), '[]') AS hours,
-         coalesce((SELECT json_agg(json_build_object('id', id, 'name', name, 'active', active) ORDER BY name) FROM wash_bays WHERE location_id = l.id), '[]') AS bays
+         coalesce((SELECT json_agg(json_build_object('id', id, 'name', name, 'active', active) ORDER BY name) FROM wash_bays WHERE location_id = l.id), '[]') AS bays,
+         coalesce((SELECT json_agg(json_build_object('id', id, 'path', path) ORDER BY sort) FROM location_photos WHERE location_id = l.id), '[]') AS photos
        FROM business_locations l WHERE l.business_id = $1 ORDER BY l.name`),
     q(`SELECT s.id, s.kind, s.name, s.inclusions, s.duration_minutes AS "durationMinutes", s.active,
          coalesce((SELECT json_agg(json_build_object('locationId', location_id, 'categoryId', category_id, 'priceKes', price_kes)) FROM service_prices WHERE service_id = s.id), '[]') AS prices
@@ -65,7 +67,7 @@ export async function businessSetup(deps: Deps, businessId: string) {
   ].filter(Boolean);
   return {
     ...b, missing, services,
-    locations: locations.map(({ photoPath, ...l }) => ({ ...l, photoUrl: photoPath ? deps.storage.url(photoPath) : null })),
+    locations: locations.map(({ photoPath, photos, ...l }) => ({ ...l, photoUrl: photoPath ? deps.storage.url(photoPath) : null, photos: photos.map((p: { id: string; path: string }) => ({ id: p.id, url: deps.storage.url(p.path) })) })),
   };
 }
 
@@ -170,14 +172,49 @@ export function businessRoutes(deps: Deps) {
     });
     res.json(await setup(m.businessId, m.role));
   });
-  r.put('/business/locations/:id/photo', auth, express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '5mb' }), async (req, res) => {
-    const m = await member(deps.pool, req, { location: id(req.params.id) }, 'setup');
-    const kind = Buffer.isBuffer(req.body) ? imageKind(req.body) : null;
-    if (!kind) throw new ApiError(400, 'BAD_PHOTO', 'Choose a JPG, PNG or WebP photo.');
-    await rateLimit(deps, `photo:${m.businessId}`, 30, 3600);
-    const key = `locations/${req.params.id}/${randomUUID()}.${kind}`;
-    await deps.storage.put(key, new Uint8Array(req.body), kind === 'jpg' ? 'image/jpeg' : `image/${kind}`);
-    await deps.pool.query('UPDATE business_locations SET photo_path = $2 WHERE id = $1', [req.params.id, key]);
+
+  // Photos. The first one is the cover customers see in lists.
+  const changePhotos = async (location: string, work: (db: Db) => Promise<string | null>) => dropPictures(deps, [await inTransaction(deps.pool, async (db) => {
+    // One change at a time for each location, so the limit and the order hold.
+    await db.query('SELECT 1 FROM business_locations WHERE id = $1 FOR UPDATE', [location]);
+    const gone = await work(db);
+    await db.query('UPDATE business_locations SET photo_path = (SELECT path FROM location_photos WHERE location_id = $1 ORDER BY sort LIMIT 1) WHERE id = $1', [location]);
+    return gone;
+  })]);
+  const photosOf = async (db: Db, location: string) => (await db.query('SELECT id, path, sort FROM location_photos WHERE location_id = $1 ORDER BY sort', [location])).rows as { id: string; path: string; sort: number }[];
+  r.post('/business/locations/:id/photos', auth, pictureBody('5mb'), async (req, res) => {
+    const location = id(req.params.id), m = await member(deps.pool, req, { location }, 'setup'), picture = pictureOf(req);
+    await rateLimit(deps, `photo:${m.businessId}`, 60, 3600);
+    const full = () => new ApiError(409, 'TOO_MANY_PHOTOS', `You can have ${MAX_PHOTOS} photos. Remove one first.`);
+    if ((await photosOf(deps.pool, location)).length >= MAX_PHOTOS) throw full();
+    const key = await savePicture(deps, `locations/${location}`, picture);
+    await changePhotos(location, async (db) => {
+      const all = await photosOf(db, location);
+      if (all.length >= MAX_PHOTOS) throw full();
+      await db.query('INSERT INTO location_photos (location_id, path, sort) VALUES ($1, $2, $3)', [location, key, (all.at(-1)?.sort ?? 0) + 1]);
+      return null;
+    }).catch(async (e) => { await dropPictures(deps, [key]); throw e; });
+    res.status(201).json(await setup(m.businessId, m.role));
+  });
+  r.post('/business/locations/:id/photos/:photo/cover', auth, async (req, res) => {
+    const location = id(req.params.id), photo = id(req.params.photo), m = await member(deps.pool, req, { location }, 'setup');
+    await changePhotos(location, async (db) => {
+      const all = await photosOf(db, location);
+      if (!all.some((p) => p.id === photo)) throw notFound('Photo');
+      await db.query('UPDATE location_photos SET sort = $2 WHERE id = $1', [photo, all[0]!.sort - 1]);
+      return null;
+    });
+    res.json(await setup(m.businessId, m.role));
+  });
+  r.delete('/business/locations/:id/photos/:photo', auth, async (req, res) => {
+    const location = id(req.params.id), photo = id(req.params.photo), m = await member(deps.pool, req, { location }, 'setup');
+    await changePhotos(location, async (db) => {
+      const all = await photosOf(db, location), gone = all.find((p) => p.id === photo);
+      if (!gone) throw notFound('Photo');
+      if (all.length === 1) throw new ApiError(409, 'LAST_PHOTO', 'Customers need at least one photo. Add another before removing this one.');
+      await db.query('DELETE FROM location_photos WHERE id = $1', [photo]);
+      return gone.path;
+    });
     res.json(await setup(m.businessId, m.role));
   });
 
@@ -297,10 +334,3 @@ export function businessRoutes(deps: Deps) {
 }
 
 /** Looks at the file itself; the name and type a browser sends can be wrong. */
-function imageKind(b: Buffer): 'jpg' | 'png' | 'webp' | null {
-  if (b.length < 100) return null;
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
-  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
-  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
-  return null;
-}

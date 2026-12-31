@@ -33,13 +33,13 @@ export function Start({ mine, onChoose }: { mine: Mine; onChoose: (id: string) =
   return (
     <div className="narrow">
       <Invites invites={mine.invites} />
-      {form || mine.businesses.length > 0 ? <><h1>Register your business</h1><p className="sub">Next you'll add your location, hours, bays, photo and services. You can stop and carry on later.</p><div className="card pad"><DetailsForm onSave={create} action="Continue" /></div></>
+      {form || mine.businesses.length > 0 ? <><h1>Register your business</h1><p className="sub">Next you'll add your location, hours, bays, photos and services. You can stop and carry on later.</p><div className="card pad"><DetailsForm onSave={create} action="Continue" /></div></>
         : <Empty icon={Storefront} title="Put your car wash on WashOut" action={<Button onClick={() => setForm(true)}>Register your business</Button>}>Customers can find you in the app and book a wash. WashOut checks every business first.</Empty>}
     </div>
   );
 }
 
-const STEPS = [['details', 'Business details'], ['location', 'Location'], ['hours', 'Opening hours'], ['bays', 'Wash bays'], ['photo', 'Photo'], ['services', 'Services and prices'], ['review', 'Review and send']] as const;
+const STEPS = [['details', 'Business details'], ['location', 'Location'], ['hours', 'Opening hours'], ['bays', 'Wash bays'], ['photo', 'Photos'], ['services', 'Services and prices'], ['review', 'Review and send']] as const;
 type StepId = (typeof STEPS)[number][0];
 export function Setup() {
   const { business: b, save: put, can } = useBusiness(), save = useSave(), cache = useQueryClient(), [sent, setSent] = useState(false);

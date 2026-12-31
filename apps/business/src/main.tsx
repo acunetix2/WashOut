@@ -1,4 +1,4 @@
-import { CalendarBlank, CaretUpDown, ChartBar, Drop, DotsThree, Garage, ListChecks, MapPin, ShieldCheck, Storefront, UserCircle, UsersThree, WifiSlash, type Icon } from '@phosphor-icons/react';
+import { CalendarBlank, CaretUpDown, ChartBar, Drop, DotsThree, Garage, ListChecks, MapPin, ShieldCheck, Storefront, UserCircle, UsersThree, Wallet, WifiSlash, type Icon } from '@phosphor-icons/react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { StrictMode, Suspense, lazy, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -12,6 +12,7 @@ import { Account } from './screens/account.tsx';
 import { CreateAccount, FinishAccount, Recover, SignIn } from './screens/auth.tsx';
 import { LegalLinks, Privacy, Terms } from './screens/legal.tsx';
 import { Details, Locations, Reports, Services, Team } from './screens/manage.tsx';
+import { Payments } from './screens/payments.tsx';
 import { Invites, Setup, Start } from './screens/setup.tsx';
 import { Bookings, Today } from './screens/work.tsx';
 import type { Ability, Business } from './types.ts';
@@ -30,6 +31,7 @@ const NAV: Item[] = [
   { to: '/services', label: 'Services', icon: Drop, can: 'setup' },
   { to: '/locations', label: 'Locations', icon: MapPin, can: 'setup' },
   { to: '/team', label: 'Team', icon: UsersThree, can: 'team' },
+  { to: '/payments', label: 'Payments', icon: Wallet, can: 'reports', open: true },
   { to: '/reports', label: 'Reports', icon: ChartBar, can: 'reports', open: true },
   { to: '/business', label: 'Business details', icon: Storefront, can: 'setup' },
   { to: '/account', label: 'Your account', icon: UserCircle, can: 'work' },
@@ -73,7 +75,7 @@ function Shell() {
             <BusinessContext value={context} key={context.business.id}><div className="enter" key={path}><Routes>
               <Route path="/setup" element={allow('/setup', <Setup />)} /><Route path="/today" element={allow('/today', <Today />)} /><Route path="/bookings" element={allow('/bookings', <Bookings />)} />
               <Route path="/services" element={allow('/services', <Services />)} /><Route path="/locations" element={allow('/locations', <Locations />)} /><Route path="/team" element={allow('/team', <Team />)} />
-              <Route path="/reports" element={allow('/reports', <Reports />)} /><Route path="/business" element={allow('/business', <Details />)} /><Route path="/account" element={<Account />} />
+              <Route path="/reports" element={allow('/reports', <Reports />)} /><Route path="/payments" element={allow('/payments', <Payments />)} /><Route path="/business" element={allow('/business', <Details />)} /><Route path="/account" element={<Account />} />
               <Route path="*" element={<Navigate to={running ? '/today' : '/setup'} replace />} />
             </Routes></div></BusinessContext>)}</Load></>}</Load>
           {me?.admin && <p className="signed only-phone"><Link to="/admin">Open WashOut admin</Link></p>}

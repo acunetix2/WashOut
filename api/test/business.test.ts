@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { after, test } from 'node:test';
 import { localMedia } from '../src/lib/storage.ts';
 import { MON_8, MON_9, at, startApi } from './helper.ts';
@@ -8,8 +8,8 @@ import { MON_8, MON_9, at, startApi } from './helper.ts';
 const api = await startApi();
 const { call } = api;
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]);
-const upload = async (location: string, body: Buffer, token: string) => (await fetch(`${api.origin}/v1/business/locations/${location}/photo`, {
-  method: 'PUT', headers: { 'content-type': 'image/jpeg', authorization: `Bearer ${token}` }, body: new Uint8Array(body) }));
+const upload = async (location: string, body: Buffer, token: string) => (await fetch(`${api.origin}/v1/business/locations/${location}/photos`, {
+  method: 'POST', headers: { 'content-type': 'image/jpeg', authorization: `Bearer ${token}` }, body: new Uint8Array(body) }));
 const plate = (n: number) => `KDM ${100 + n}B`;
 const walkIn = (loc: string, service: string, token: string, extra: object = {}) => call('POST', `/v1/business/locations/${loc}/walk-ins`,
   { categoryId: api.saloon, serviceIds: [service], registration: 'KDM 100B', vehicleLabel: 'Mazda Demio', requestKey: randomUUID(), ...extra }, token);
@@ -28,6 +28,7 @@ test('a business registers, completes setup, is reviewed and becomes bookable', 
   assert.equal((await upload(loc, Buffer.from('<script>'.repeat(40)), t)).status, 400, 'only real pictures are kept');
   const photo = await (await upload(loc, JPG, t)).json() as any;
   after(() => rm(`${localMedia}locations/${loc}`, { recursive: true, force: true }));
+  assert.equal(photo.locations[0].photos.length, 1);
   assert.match(photo.locations[0].photoUrl, /^\/media\/locations\/[\w-]+\/[\w-]+\.jpg$/);
   const ready = await call('POST', `/v1/business/${id}/services`, { kind: 'exterior', name: 'Exterior wash', inclusions: 'Foam and rinse', durationMinutes: 60, prices: [{ locationId: loc, categoryId: api.saloon, priceKes: 400 }] }, t);
   assert.deepEqual(ready.body.missing, []);
@@ -181,4 +182,23 @@ test('web sessions: the refresh token stays in a protected cookie and needs our 
   const next = await post('/v1/auth/refresh', {}, { ...web, cookie });
   assert.equal(next.status, 200);
   assert.equal((await post('/v1/auth/refresh', {}, { ...web, cookie })).status, 401, 'each cookie works once');
+});
+test('a location shows several photos, the owner picks the cover, and removed ones leave storage', async () => {
+  const p = await api.addProvider(), t = (await api.addStaff(p.businessId, 'owner')).token, desk = (await api.addStaff(p.businessId, 'front_desk')).token, other = (await api.addStaff((await api.addProvider()).businessId, 'owner')).token;
+  after(() => rm(`${localMedia}locations/${p.id}`, { recursive: true, force: true }));
+  assert.deepEqual([(await upload(p.id, JPG, desk)).status, (await upload(p.id, JPG, other)).status], [403, 404]);
+  // Ten at once: only eight fit, however they race.
+  const sent = await Promise.all(Array.from({ length: 10 }, () => upload(p.id, JPG, t)));
+  assert.equal(sent.filter((r) => r.status === 201).length, 8); assert.equal(sent.filter((r) => r.status === 409).length, 2);
+  const mine = async () => (await call('GET', `/v1/business/${p.businessId}`, undefined, t)).body.locations[0], seen = async () => (await call('GET', `/v1/providers/${p.id}`)).body;
+  const all = (await mine()).photos as { id: string; url: string }[];
+  assert.equal(all.length, 8); assert.equal((await readdir(`${localMedia}locations/${p.id}`)).length, 8, 'refused ones are not kept');
+  const path = (id: string) => `/v1/business/locations/${p.id}/photos/${id}`;
+  assert.equal((await call('POST', `${path(all[5]!.id)}/cover`, {}, t)).body.locations[0].photoUrl, all[5]!.url);
+  assert.deepEqual([(await seen()).photoUrl, (await seen()).photoUrls[0], (await seen()).photoUrls.length], [all[5]!.url, all[5]!.url, 8]);
+  assert.equal((await call('DELETE', path(all[5]!.id), undefined, other)).status, 404);
+  assert.equal((await call('DELETE', path(all[5]!.id), undefined, t)).body.locations[0].photoUrl, all[0]!.url, 'the next one becomes the cover');
+  assert.equal((await fetch(api.origin + all[5]!.url)).status, 404);
+  for (const x of [1, 2, 3, 4, 6, 7]) await call('DELETE', path(all[x]!.id), undefined, t);
+  assert.equal((await call('DELETE', path(all[0]!.id), undefined, t)).body.error.code, 'LAST_PHOTO');
 });

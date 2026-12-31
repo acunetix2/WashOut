@@ -7,6 +7,10 @@ export const settingsSchema = z.object({
   registrationsOpen: z.boolean().default(true),
   /** Paying in the customer app. Needs a Paystack key as well. */
   paymentsOpen: z.boolean().default(false),
+  /** WashOut's part of each wash paid in the app. */
+  commissionPercent: z.number('Enter a number.').min(0, 'Use 0 or more.').max(30, 'Use 30 or less.').multipleOf(0.5, 'Use whole or half numbers.').default(0),
+  /** What a month without commission costs. Null means only commission is offered. */
+  monthlyPlanKes: z.number().int().min(100, 'Use KES 100 or more.').max(100_000, 'Use KES 100,000 or less.').nullable().default(null),
   maintenance: z.boolean().default(false),
   maintenanceMessage: z.string().trim().max(160).default(''),
   /** Bookings one customer may have open at once. Null means no limit. */

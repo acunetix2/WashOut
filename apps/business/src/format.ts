@@ -11,6 +11,8 @@ export const today = () => isoDate(new Date());
 export const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export const noon = (date: string) => new Date(`${date}T12:00:00+03:00`);
 export const kes = (n: number) => `KES ${n.toLocaleString('en-US')}`;
+/** Shares and fees can have cents. Whole amounts are shown without them. */
+export const cents = (n: number) => `KES ${(n / 100).toLocaleString('en-US', n % 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {})}`;
 export const duration = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}`);
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const phone = (p: string) => p.replace(/^\+254(\d{3})(\d{3})(\d{3})$/, '0$1 $2 $3');

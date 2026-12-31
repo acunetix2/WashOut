@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import type { Db, Deps } from '../lib/context.ts';
 import { requireUser, userOf } from './auth.ts';
 
@@ -19,17 +20,30 @@ export async function deliver(deps: Deps, message: PendingSms | null) {
     .catch((e) => console.error('notification status not saved', e));
 }
 
+/** For the filters in the app. Anything new counts as a booking update until it is listed here. */
+const KIND = `CASE WHEN title IN ('Payment received', 'Refund sent') THEN 'payment'
+  WHEN title IN ('Vehicle received', 'Wash started', 'Ready for collection', 'Thank you') THEN 'wash' ELSE 'booking' END`;
+/** Without a list, everything is meant. Older versions of the app send none. */
+const chosen = z.object({ ids: z.array(z.uuid()).max(200).optional() });
+
 export function notificationRoutes(deps: Deps) {
   const r = Router();
   const auth = requireUser(deps);
   r.get('/notifications', auth, async (req, res) => {
     const { rows } = await deps.pool.query(
-      `SELECT id, booking_id AS "bookingId", title, body, read_at AS "readAt", created_at AS "createdAt"
+      `SELECT id, booking_id AS "bookingId", ${KIND} AS kind, title, body, read_at AS "readAt", created_at AS "createdAt"
        FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100`, [userOf(req).id]);
     res.json({ items: rows, unread: rows.filter((n) => !n.readAt).length });
   });
   r.post('/notifications/read', auth, async (req, res) => {
-    await deps.pool.query('UPDATE notifications SET read_at = $2 WHERE user_id = $1 AND read_at IS NULL', [userOf(req).id, deps.now()]);
+    const { ids } = chosen.parse(req.body);
+    await deps.pool.query('UPDATE notifications SET read_at = $2 WHERE user_id = $1 AND read_at IS NULL AND ($3::uuid[] IS NULL OR id = ANY($3))', [userOf(req).id, deps.now(), ids ?? null]);
+    res.status(204).end();
+  });
+  // The app always names what it clears, so an update that arrives meanwhile is not lost.
+  r.post('/notifications/clear', auth, async (req, res) => {
+    const { ids } = chosen.required().parse(req.body);
+    await deps.pool.query('DELETE FROM notifications WHERE user_id = $1 AND id = ANY($2)', [userOf(req).id, ids]);
     res.status(204).end();
   });
   return r;

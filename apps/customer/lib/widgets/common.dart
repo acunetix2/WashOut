@@ -336,8 +336,12 @@ class Notice extends StatelessWidget {
 
 /// Round-ended choices in a row that scrolls sideways.
 class ChoiceChips extends StatelessWidget {
-  const ChoiceChips(this.options, {super.key, required this.value, required this.onChanged});
+  const ChoiceChips(this.options, {super.key, required this.value, required this.onChanged, this.badges, this.badgeLabel = 'new'});
   final List<String> options;
+
+  /// A count for each option. Zero shows nothing.
+  final List<int>? badges;
+  final String badgeLabel;
   final int value;
   final ValueChanged<int> onChanged;
   @override
@@ -345,7 +349,13 @@ class ChoiceChips extends StatelessWidget {
         for (final (i, t) in options.indexed) Padding(padding: const EdgeInsets.only(right: Space.sm), child: Semantics(button: true, selected: value == i, child: Material(
           color: value == i ? C.navy : C.card, shape: StadiumBorder(side: BorderSide(color: value == i ? C.navy : C.fieldBorder)), clipBehavior: Clip.antiAlias,
           child: InkWell(onTap: () => onChanged(i), child: Container(constraints: const BoxConstraints(minHeight: Sizes.touch), padding: const EdgeInsets.symmetric(horizontal: Space.md), alignment: Alignment.center,
-              child: Text(t, style: T.label.copyWith(color: value == i ? Colors.white : C.heading)))),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(t, style: T.label.copyWith(color: value == i ? Colors.white : C.heading)),
+                if ((badges?[i] ?? 0) > 0) Semantics(label: '${badges![i]} $badgeLabel', excludeSemantics: true, child: Container(
+                  margin: const EdgeInsets.only(left: Space.sm), padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), constraints: const BoxConstraints(minWidth: 22),
+                  decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.circular(Radii.pill)),
+                  child: Text(badges![i] > 99 ? '99+' : '${badges![i]}', textAlign: TextAlign.center, style: T.caption.copyWith(color: C.onPrimary, fontWeight: FontWeight.w700)))),
+              ]))),
         ))),
       ]));
 }

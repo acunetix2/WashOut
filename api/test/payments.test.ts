@@ -3,32 +3,7 @@ import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import { paystack } from '../src/lib/paystack.ts';
 import { MON_8, MON_9, startApi } from './helper.ts';
-
-const KEY = 'sk_test_pretend', HOOK = 'whsec_pretend';
-/** A pretend Paystack that answers the way its documentation shows. */
-const bank = { charges: new Map<string, any>(), refunds: new Map<string, any>(), calls: [] as string[], refuse: '', down: false };
-const pretend = (async (url: string, o: RequestInit) => {
-  const { pathname, searchParams } = new URL(url), b = o.body ? JSON.parse(String(o.body)) : null;
-  bank.calls.push(`${o.method} ${pathname}`);
-  const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status });
-  if (bank.down) throw new TypeError('fetch failed');
-  if (pathname === '/charge' || pathname === '/transaction/initialize') {
-    if (bank.refuse) return reply(400, { status: false, message: bank.refuse });
-    bank.charges.set(b.reference, { status: b.mobile_money ? 'pay_offline' : 'abandoned', amount: b.amount, currency: b.currency, sent: b });
-    return reply(200, { status: true, data: b.mobile_money ? { status: 'pay_offline' } : { authorization_url: `https://checkout.paystack.com/${b.reference}` } });
-  }
-  if (pathname.startsWith('/transaction/verify/')) {
-    const c = bank.charges.get(pathname.split('/').at(-1)!);
-    return c ? reply(200, { status: true, data: c }) : reply(400, { status: false, message: 'Transaction reference not found.' });
-  }
-  if (o.method === 'POST') {
-    if (bank.refunds.has(b.reference)) return reply(400, { status: false, message: `A refund with reference ${b.reference} already exists` });
-    bank.refunds.set(b.reference, { status: 'pending', ...b });
-    return reply(200, { status: true, data: {} });
-  }
-  const f = bank.refunds.get(searchParams.get('reference')!);
-  return reply(200, { status: true, data: f ? [f] : [] });
-}) as typeof fetch;
+import { HOOK, KEY, bank, pretend } from './pretendPaystack.ts';
 
 const api = await startApi(undefined, { payments: paystack({ secretKey: KEY, webhookSecret: HOOK, fetch: pretend }), publicUrl: 'https://api.example.org' });
 await api.pool.query(`INSERT INTO settings (key, value) VALUES ('platform', '{"paymentsOpen":true}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
@@ -65,6 +40,9 @@ test('M-Pesa: asks for the PIN once, then a signed message marks it paid', async
   assert.equal((await api.one('SELECT status FROM payments WHERE id = $1', [a.body.id])).status, 'waiting');
   assert.equal((await hook('charge.success', { reference: a.body.reference })).status, 200);
   assert.equal((await hook('charge.success', { reference: a.body.reference })).status, 200, 'a repeat changes nothing');
+  const texts = api.messages.filter((m) => m.phone === c.phone && /We received KES 350/.test(m.text));
+  assert.equal(texts.length, 1, 'one SMS, however many times Paystack says it');
+  assert.match(texts[0]!.text, /for booking WO-\d+ at Test Wash\. Thank you\. \(Test\. No money moved\.\)$/);
   const w = await api.call('GET', '/v1/wallet', undefined, c.token);
   assert.equal(w.body.open, true);
   assert.equal(w.body.items[0].status, 'paid');
@@ -110,6 +88,7 @@ test('cancelling a paid booking refunds it once, and the refund is followed to t
   bank.refunds.get(key).status = 'processed';
   await hook('refund.processed', { transaction_reference: p.reference });
   await until(() => see(c, p.id), (r) => r.body.status === 'refunded');
+  await until(async () => api.messages.filter((m) => m.phone === c.phone && /Your refund of KES 350 for booking WO-\d+ was sent/.test(m.text)).length, (n) => n === 1);
   assert.equal((await pay(c, id)).body.error.code, 'CANNOT_PAY');
 });
 test('a refund Paystack cannot finish is kept for a person, not lost', async () => {

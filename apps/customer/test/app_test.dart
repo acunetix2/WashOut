@@ -16,6 +16,7 @@ import 'package:washout/screens/auth.dart';
 import 'package:washout/screens/bookings.dart';
 import 'package:washout/screens/card.dart';
 import 'package:washout/screens/contact.dart';
+import 'package:washout/screens/notifications.dart';
 import 'package:washout/screens/profile.dart';
 import 'package:washout/screens/provider_detail.dart';
 import 'package:washout/screens/recovery.dart';
@@ -475,6 +476,40 @@ void main() {
     expect(find.text('Finish your card payment'), findsOneWidget);
     expect(t.takeException(), null);
     await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('notifications: grouped by day, filtered, marked as read and cleared', (t) async {
+    phone(t);
+    var fail = false;
+    final now = DateTime.now().toUtc(), sent = <String>[];
+    Json note(String id, String kind, String title, Duration ago, {bool read = false}) => {'id': id, 'kind': kind, 'bookingId': null, 'title': title, 'body': 'About $title', 'readAt': read ? now.toIso8601String() : null, 'createdAt': now.subtract(ago).toIso8601String()};
+    var items = [note('n1', 'payment', 'Payment received', Duration.zero), note('n2', 'wash', 'Wash started', const Duration(days: 1)), note('n3', 'booking', 'Booking confirmed', const Duration(days: 1)), note('n4', 'booking', 'Booking moved', const Duration(days: 40), read: true)];
+    Object? act(http.Request r) {
+      if (fail) return reply({'error': {'code': 'X', 'message': 'Not saved'}}, 500);
+      final what = r.url.path.split('/').last, ids = (jsonDecode(r.body) as Json)['ids'] as List;
+      sent.add('$what ${ids.join(',')}');
+      items = what == 'clear' ? [for (final n in items) if (!ids.contains(n['id'])) n] : [for (final n in items) ids.contains(n['id']) ? {...n, 'readAt': 'now'} : n];
+      return null;
+    }
+    final s = stateWith({'GET /v1/notifications': (_) => {'items': items, 'unread': 1}, 'POST /v1/notifications/read': act, 'POST /v1/notifications/clear': act});
+    Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pumpAndSettle(); await t.tap(f); await t.pumpAndSettle(); }
+    await t.pumpWidget(host(s, const NotificationsScreen())); await t.pumpAndSettle();
+    expect(sent, isEmpty, reason: 'looking at the page marks nothing');
+    for (final x in ['Today', 'Yesterday', 'Earlier']) { expect(find.text(x), findsOneWidget); }
+    expect(find.text('3'), findsNWidgets(2), reason: 'unread counts on All and Unread');
+    await tap(find.text('Payments')); expect(find.text('Wash started'), findsNothing);
+    await tap(find.text('Payment received')); expect(sent.last, 'read n1');
+    await tap(find.text('Bookings'));
+    fail = true; await tap(find.text('Mark all as read')); expect(find.text('Not saved'), findsOneWidget); fail = false;
+    await t.pump(const Duration(seconds: 6)); await t.pumpAndSettle();
+    await tap(find.text('Mark all as read')); expect(sent.last, 'read n3', reason: 'only what is shown and unread');
+    await tap(find.text('Clear all')); expect(find.text('Clear 2 notifications?'), findsOneWidget);
+    await tap(find.text('Clear all 2')); expect(sent.last, 'clear n3,n4'); expect(find.text('Nothing here'), findsOneWidget);
+    await tap(find.text('All')); await t.drag(find.text('Wash started'), const Offset(-600, 0)); await t.pumpAndSettle();
+    expect(sent.last, 'clear n2');
+    await tap(find.byIcon(I.more)); await tap(find.text('Clear')); expect(sent.last, 'clear n1'); expect(find.text('No notifications'), findsOneWidget);
+    items = [note('n9', 'wash', 'Ready for collection', Duration.zero)];
+    phone(t, const Size(320, 640)); await t.pumpWidget(const SizedBox()); await t.pumpWidget(host(s, const NotificationsScreen(), scale: 2)); await t.pumpAndSettle();
+    expect(t.takeException(), null);
   });
   test('the card screen closes only on the pages that mean it is finished', () {
     for (final (url, done) in [('https://api.aventorgo.xyz/v1/payments/done?reference=WP-1', true), ('https://standard.paystack.co/close', true),

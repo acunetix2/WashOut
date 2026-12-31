@@ -19,6 +19,7 @@ const updateText: Partial<Record<Status, [string, (name: string, ref: string) =>
   vehicle_received: ['Vehicle received', (n, r) => `${n} received your vehicle for booking ${r}.`],
   washing: ['Wash started', (n, r) => `${n} started your wash for booking ${r}.`],
   ready_for_collection: ['Ready for collection', (n, r) => `Your vehicle is ready at ${n}. Booking ${r}.`],
+  collected: ['Thank you', (n) => `Thank you for washing with ${n}. See you again soon.`],
   cancelled: ['Booking cancelled', (n, r) => `${n} cancelled your booking ${r}.`],
 };
 

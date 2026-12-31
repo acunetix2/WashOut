@@ -8,6 +8,7 @@ import type { Db, Deps } from '../lib/context.ts';
 import { inTransaction, sendMail } from '../lib/context.ts';
 import { alreadyJoinedMail, accountDeletedMail, emailChangedMail, passwordChangedMail } from '../lib/emailTemplate.ts';
 import { ApiError } from '../lib/errors.ts';
+import { dropPictures, pictureBody, pictureOf, savePicture } from '../lib/pictures.ts';
 import { phoneSchema } from '../lib/phone.ts';
 import { adminAbilities } from '../lib/adminAccess.ts';
 import { deleteAccount, refuseIfBusy } from '../lib/deleteAccount.ts';
@@ -74,15 +75,15 @@ async function issueTokens(deps: Deps, db: Db, userId: string, sessionId: string
   return { accessToken, refreshToken };
 }
 
-export async function getMe(db: Db, id: string) {
+export async function getMe(deps: Deps, db: Db, id: string) {
   const { rows } = await db.query(
-    `SELECT u.id, u.phone, CASE WHEN u.email_verified THEN u.email END AS email, p.full_name AS "fullName",
+    `SELECT u.id, u.phone, CASE WHEN u.email_verified THEN u.email END AS email, p.full_name AS "fullName", p.photo_path AS "photoPath",
        CASE WHEN p.user_id IS NULL THEN nullif(u.name, '') END AS "suggestedName",
        u.platform_role AS "platformRole",
        EXISTS (SELECT 1 FROM auth_accounts a WHERE a.user_id = u.id AND a.provider_id = 'credential' AND a.password IS NOT NULL) AS "hasPassword"
      FROM users u LEFT JOIN customer_profiles p ON p.user_id = u.id WHERE u.id = $1`, [id]);
-  const { platformRole, ...me } = rows[0];
-  return { ...me, admin: !!platformRole, adminCan: adminAbilities(platformRole) } as { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean; adminCan: string[]; hasPassword: boolean };
+  const { platformRole, photoPath, ...me } = rows[0];
+  return { ...me, photoUrl: photoPath ? deps.storage.url(photoPath) : null, admin: !!platformRole, adminCan: adminAbilities(platformRole) } as { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; photoUrl: string | null; admin: boolean; adminCan: string[]; hasPassword: boolean };
 }
 
 async function saveProfile(deps: Deps, db: Db, id: string, fullName: string) {
@@ -102,6 +103,26 @@ async function ask<T>(work: Promise<T>, refusal: () => ApiError): Promise<T> {
   }
 }
 
+async function limitCodes(deps: Deps, req: Request, target: string) {
+  await rateLimit(deps, `otp-ip:${req.ip}`, 200, 900);
+  await rateLimit(deps, `otp-gap:${target}`, 1, RESEND_SECONDS);
+  await rateLimit(deps, `otp:${target}`, 5, 900);
+}
+const limitTries = (deps: Deps, req: Request) => rateLimit(deps, `verify-ip:${req.ip}`, 400, 900);
+
+/** For changes that need more than an open screen: a new SMS code to the signed-in person's own number. */
+export async function sendFreshCode(deps: Deps, auth: Auth, req: Request) {
+  const phone = userOf(req).phone!;
+  await limitCodes(deps, req, phone);
+  await auth.api.sendPhoneNumberOTP({ body: { phoneNumber: phone } }).catch(() => { throw new ApiError(502, 'SMS_FAILED', "We couldn't send the code. Please try again."); });
+  return { phone, resendAfterSeconds: RESEND_SECONDS };
+}
+export async function useFreshCode(deps: Deps, auth: Auth, req: Request) {
+  const { code } = z.object({ code: codeSchema }).parse({ code: req.body?.code });
+  await limitTries(deps, req);
+  await ask(auth.api.consumePhoneNumberOTP({ body: { phoneNumber: userOf(req).phone!, code } }), wrongCode);
+}
+
 export function authRoutes(deps: Deps, auth: Auth) {
   const r = Router();
   const user = requireUser(deps);
@@ -114,7 +135,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
       const s = rows[0];
       if (!s) throw signedOut();
       if (s.status !== 'active') return s.id as string;
-      return { ...(await issueTokens(deps, db, s.userId, s.id)), user: await getMe(db, s.userId) };
+      return { ...(await issueTokens(deps, db, s.userId, s.id)), user: await getMe(deps, db, s.userId) };
     }).then(async (out) => {
       if (typeof out !== 'string') return out;
       await deps.pool.query('DELETE FROM auth_sessions WHERE id = $1', [out]);
@@ -141,12 +162,6 @@ export function authRoutes(deps: Deps, auth: Auth) {
     bearerOf((await deps.pool.query('SELECT token FROM auth_sessions WHERE id = $1', [userOf(req).sessionId])).rows[0].token);
 
   // Many mobile customers share one address, so address limits only stop bulk abuse. The phone and email limits are the strict ones.
-  async function limitCodes(req: Request, target: string) {
-    await rateLimit(deps, `otp-ip:${req.ip}`, 200, 900);
-    await rateLimit(deps, `otp-gap:${target}`, 1, RESEND_SECONDS);
-    await rateLimit(deps, `otp:${target}`, 5, 900);
-  }
-  const limitTries = (req: Request) => rateLimit(deps, `verify-ip:${req.ip}`, 400, 900);
   /** Email is sent after replying, so neither the answer nor its speed shows whether an account exists. */
   const later = (work: Promise<unknown>) => {
     const done = work.catch((e) => { if (!deps.quiet) console.error('after reply', e instanceof Error ? e.message : e); });
@@ -157,7 +172,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
   // Phone
   r.post('/auth/otp/request', async (req, res) => {
     const { phone } = z.object({ phone: phoneSchema }).parse(req.body);
-    await limitCodes(req, phone);
+    await limitCodes(deps, req, phone);
     try {
       await auth.api.sendPhoneNumberOTP({ body: { phoneNumber: phone } });
     } catch {
@@ -168,7 +183,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
 
   r.post('/auth/otp/verify', async (req, res) => {
     const { phone, code } = z.object({ phone: phoneSchema, code: codeSchema }).parse(req.body);
-    await limitTries(req);
+    await limitTries(deps, req);
     const out = await ask(auth.api.verifyPhoneNumber({ body: { phoneNumber: phone, code } }), wrongCode);
     reply(req, res, await finish(out.token!));
   });
@@ -176,7 +191,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
   // Email
   r.post('/auth/email/sign-up', async (req, res) => {
     const { email } = z.object({ email: emailSchema }).parse(req.body);
-    await limitCodes(req, email);
+    await limitCodes(deps, req, email);
     later((async () => {
       if (await emailInUse(email)) {
         await sendMail(deps, email, alreadyJoinedMail);
@@ -190,7 +205,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
       email: emailSchema, code: codeSchema, fullName: nameSchema, password: passwordSchema,
       acceptPrivacy: z.literal(true, 'Please accept the privacy notice to continue.'),
     }).parse(req.body);
-    await limitTries(req);
+    await limitTries(deps, req);
     const out = await ask(auth.api.signInEmailOTP({ body: { email: b.email, otp: b.code, name: b.fullName } }), wrongCode);
     const known = (await deps.pool.query('SELECT 1 FROM customer_profiles WHERE user_id = $1', [out.user.id])).rowCount;
     if (!known) {
@@ -203,7 +218,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
 
   r.post('/auth/email/sign-in', async (req, res) => {
     const { email, password } = z.object({ email: emailSchema, password: z.string().min(1, 'Enter your password.').max(PASSWORD_MAX) }).parse(req.body);
-    await limitTries(req);
+    await limitTries(deps, req);
     await rateLimit(deps, `password:${email}`, 10, 900);
     const out = await ask(auth.api.signInEmail({ body: { email, password } }),
       () => new ApiError(400, 'WRONG_PASSWORD', 'Email or password is wrong.'));
@@ -213,7 +228,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
   /** Google sign-in and sign-up. The app sends the token Google gave it; Better Auth checks it with Google's keys. */
   r.post('/auth/google', async (req, res) => {
     const { idToken } = z.object({ idToken: z.string().max(5000) }).parse(req.body);
-    await limitTries(req);
+    await limitTries(deps, req);
     if (!deps.google) throw new ApiError(503, 'GOOGLE_OFF', 'Google sign-in is not available. Use your phone number or email.');
     const failed = () => new ApiError(400, 'GOOGLE_FAILED', "Google sign-in didn't work. Please try again.");
     let verified: unknown;
@@ -228,7 +243,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
   // Account recovery: a code to a verified email either signs in (lost phone number) or sets a new password.
   r.post('/auth/recovery/request', async (req, res) => {
     const { email, purpose } = z.object({ email: emailSchema, purpose: z.enum(['password', 'sign-in']) }).parse(req.body);
-    await limitCodes(req, email);
+    await limitCodes(deps, req, email);
     later((async () => {
       if (!(await emailInUse(email))) return;
       if (purpose === 'password') await auth.api.requestPasswordResetEmailOTP({ body: { email } });
@@ -239,7 +254,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
 
   r.post('/auth/recovery/sign-in', async (req, res) => {
     const { email, code } = z.object({ email: emailSchema, code: codeSchema }).parse(req.body);
-    await limitTries(req);
+    await limitTries(deps, req);
     // Codes sent for a new account are for that form only.
     if (!(await emailInUse(email))) throw wrongCode();
     const out = await ask(auth.api.signInEmailOTP({ body: { email, otp: code } }), wrongCode);
@@ -248,7 +263,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
 
   r.post('/auth/recovery/password', async (req, res) => {
     const { email, code, password } = z.object({ email: emailSchema, code: codeSchema, password: passwordSchema }).parse(req.body);
-    await limitTries(req);
+    await limitTries(deps, req);
     await ask(auth.api.resetPasswordEmailOTP({ body: { email, otp: code, password } }), wrongCode);
     const out = await auth.api.signInEmail({ body: { email, password } });
     reply(req, res, await finish(out.token));
@@ -282,7 +297,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
   });
 
   // Account details
-  r.get('/me', user, async (req, res) => { res.json(await getMe(deps.pool, userOf(req).id)); });
+  r.get('/me', user, async (req, res) => { res.json(await getMe(deps, deps.pool, userOf(req).id)); });
 
   r.put('/me', user, async (req, res) => {
     const { fullName, acceptPrivacy } = z.object({ fullName: nameSchema, acceptPrivacy: z.boolean().optional() }).parse(req.body);
@@ -290,13 +305,28 @@ export function authRoutes(deps: Deps, auth: Auth) {
     const known = (await deps.pool.query('SELECT 1 FROM customer_profiles WHERE user_id = $1', [id])).rowCount;
     if (!known && !acceptPrivacy) throw new ApiError(400, 'PRIVACY_REQUIRED', 'Please accept the privacy notice to continue.');
     await saveProfile(deps, deps.pool, id, fullName);
-    res.json(await getMe(deps.pool, id));
+    res.json(await getMe(deps, deps.pool, id));
   });
 
   /** Adds or changes the phone number, after a code sent by /auth/otp/request. */
+  const setPhoto = async (id: string, key: string | null) => {
+    const old = await deps.pool.query('UPDATE customer_profiles n SET photo_path = $2 FROM (SELECT user_id, photo_path FROM customer_profiles WHERE user_id = $1 FOR UPDATE) o WHERE n.user_id = o.user_id RETURNING o.photo_path', [id, key]);
+    if (!old.rowCount) { await dropPictures(deps, [key]); throw new ApiError(409, 'NAME_REQUIRED', 'Add your name first.'); }
+    await dropPictures(deps, [old.rows[0].photo_path]);
+  };
+  r.put('/me/photo', user, pictureBody('2mb'), async (req, res) => {
+    const { id } = userOf(req), picture = pictureOf(req);
+    await rateLimit(deps, `my-photo:${id}`, 20, 3600);
+    await setPhoto(id, await savePicture(deps, `people/${id}`, picture));
+    res.json(await getMe(deps, deps.pool, id));
+  });
+  r.delete('/me/photo', user, async (req, res) => {
+    await setPhoto(userOf(req).id, null);
+    res.json(await getMe(deps, deps.pool, userOf(req).id));
+  });
   r.put('/me/phone', user, async (req, res) => {
     const { phone, code } = z.object({ phone: phoneSchema, code: codeSchema }).parse(req.body);
-    await limitTries(req);
+    await limitTries(deps, req);
     const me = userOf(req), headers = await sessionHeaders(req);
     if (me.phone === phone) throw new ApiError(400, 'SAME_PHONE', 'This is already your number.');
     const other = (await deps.pool.query(
@@ -304,7 +334,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
     if (!other) {
       await ask(auth.api.verifyPhoneNumber({ body: { phoneNumber: phone, code, updatePhoneNumber: true }, headers }), wrongCode);
       if (me.phone) later(deps.sms(me.phone, 'Your WashOut phone number was changed. If this was not you, contact support.'));
-      return void res.json(await getMe(deps.pool, me.id));
+      return void res.json(await getMe(deps, deps.pool, me.id));
     }
     await ask(auth.api.consumePhoneNumberOTP({ body: { phoneNumber: phone, code } }), wrongCode);
     if (me.phone || other.hasEmail || other.status !== 'active') {
@@ -320,7 +350,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
       await db.query('DELETE FROM customer_profiles WHERE user_id = $1', [me.id]);
       await db.query('DELETE FROM users WHERE id = $1', [me.id]);
       await db.query('UPDATE users SET email = $2, email_verified = true, updated_at = $3 WHERE id = $1 AND NOT email_verified', [other.id, mine.email, deps.now()]);
-      return { ...(await issueTokens(deps, db, other.id, me.sessionId)), user: await getMe(db, other.id) };
+      return { ...(await issueTokens(deps, db, other.id, me.sessionId)), user: await getMe(deps, db, other.id) };
     });
     if (isWeb(req)) res.cookie(COOKIE, out.refreshToken, cookie);
     res.json({ ...out.user, tokens: { accessToken: out.accessToken, ...(!isWeb(req) && { refreshToken: out.refreshToken }) } });
@@ -328,8 +358,8 @@ export function authRoutes(deps: Deps, auth: Auth) {
 
   r.post('/me/email/request', user, async (req, res) => {
     const { email } = z.object({ email: emailSchema }).parse(req.body);
-    await limitCodes(req, email);
-    if ((await getMe(deps.pool, userOf(req).id)).email === email) throw new ApiError(400, 'SAME_EMAIL', 'This is already your email.');
+    await limitCodes(deps, req, email);
+    if ((await getMe(deps, deps.pool, userOf(req).id)).email === email) throw new ApiError(400, 'SAME_EMAIL', 'This is already your email.');
     const headers = await sessionHeaders(req);
     later(auth.api.requestEmailChangeEmailOTP({ body: { newEmail: email }, headers }));
     res.json({ email, resendAfterSeconds: RESEND_SECONDS });
@@ -337,11 +367,11 @@ export function authRoutes(deps: Deps, auth: Auth) {
 
   r.put('/me/email', user, async (req, res) => {
     const { email, code } = z.object({ email: emailSchema, code: codeSchema }).parse(req.body);
-    await limitTries(req);
-    const before = await getMe(deps.pool, userOf(req).id);
+    await limitTries(deps, req);
+    const before = await getMe(deps, deps.pool, userOf(req).id);
     await ask(auth.api.changeEmailEmailOTP({ body: { newEmail: email, otp: code }, headers: await sessionHeaders(req) }), wrongCode);
     if (before.email) later(sendMail(deps, before.email, emailChangedMail));
-    res.json(await getMe(deps.pool, before.id));
+    res.json(await getMe(deps, deps.pool, before.id));
   });
 
   const endOthers = async (req: Request) =>
@@ -349,7 +379,7 @@ export function authRoutes(deps: Deps, auth: Auth) {
   /** Sets the first password, or changes it when the current one is known. Everyone else signed in is signed out. */
   r.put('/me/password', user, async (req, res) => {
     const b = z.object({ current: z.string().max(PASSWORD_MAX).optional(), password: passwordSchema }).parse(req.body);
-    const me = await getMe(deps.pool, userOf(req).id), headers = await sessionHeaders(req);
+    const me = await getMe(deps, deps.pool, userOf(req).id), headers = await sessionHeaders(req);
     if (!me.email) throw new ApiError(409, 'EMAIL_REQUIRED', 'Add your email first. You sign in with your email and password together.');
     await rateLimit(deps, `password-change:${me.id}`, 10, 900);
     const wrong = () => new ApiError(400, 'WRONG_PASSWORD', 'Your current password is wrong.', { current: 'Your current password is wrong.' });
@@ -359,25 +389,21 @@ export function authRoutes(deps: Deps, auth: Auth) {
     } else await ask(auth.api.setPassword({ body: { newPassword: b.password }, headers }), wrong);
     await endOthers(req);
     later(sendMail(deps, me.email, passwordChangedMail));
-    res.json(await getMe(deps.pool, me.id));
+    res.json(await getMe(deps, deps.pool, me.id));
   });
   r.post('/me/sign-out-others', user, async (req, res) => { res.json({ ended: await endOthers(req) }); });
 
   // Deleting needs a fresh code, so someone who only finds an open screen cannot do it.
   r.post('/me/delete/request', user, requirePhone, async (req, res) => {
-    const { id, phone } = userOf(req);
-    await refuseIfBusy(deps.pool, id, deps.now());
-    await limitCodes(req, phone!);
-    await auth.api.sendPhoneNumberOTP({ body: { phoneNumber: phone! } }).catch(() => { throw new ApiError(502, 'SMS_FAILED', "We couldn't send the code. Please try again."); });
-    res.json({ phone, resendAfterSeconds: RESEND_SECONDS });
+    await refuseIfBusy(deps.pool, userOf(req).id, deps.now());
+    res.json(await sendFreshCode(deps, auth, req));
   });
   r.post('/me/delete', user, requirePhone, async (req, res) => {
-    const { code } = z.object({ code: codeSchema }).parse(req.body);
-    await limitTries(req);
-    const me = await getMe(deps.pool, userOf(req).id);
+    const me = await getMe(deps, deps.pool, userOf(req).id);
     await refuseIfBusy(deps.pool, me.id, deps.now());
-    await ask(auth.api.consumePhoneNumberOTP({ body: { phoneNumber: me.phone!, code } }), wrongCode);
-    await inTransaction(deps.pool, (db) => deleteAccount(db, me.id, deps.now()));
+    await useFreshCode(deps, auth, req);
+    const pictures = await inTransaction(deps.pool, (db) => deleteAccount(db, me.id, deps.now()));
+    later(dropPictures(deps, pictures));
     later(me.email ? sendMail(deps, me.email, accountDeletedMail) : deps.sms(me.phone!, 'Your WashOut account was deleted. If this was not you, contact support.'));
     res.clearCookie(COOKIE, cookie).status(204).end();
   });

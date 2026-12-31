@@ -97,7 +97,9 @@ class Booking {
 
 class AppNotification {
   AppNotification(Json j)
-      : bookingId = j['bookingId'], title = j['title'], body = j['body'], unread = j['readAt'] == null, at = DateTime.parse(j['createdAt']);
+      : id = j['id'], kind = j['kind'] ?? 'booking', bookingId = j['bookingId'], title = j['title'], body = j['body'], unread = j['readAt'] == null, at = DateTime.parse(j['createdAt']);
+  /// booking, wash or payment.
+  final String id, kind;
   final String? bookingId;
   final String title, body;
   final bool unread;

@@ -49,7 +49,7 @@ test('manual confirmation, legal status order, roles and the event log', async (
   assert.equal(rows.length, 8);
   assert.deepEqual([rows[3].actor_user_id, rows[3].actor_role], [washer.id, 'wash_bay']);
   await assert.rejects(api.pool.query('DELETE FROM booking_events WHERE booking_id = $1', [b.body.id]), /append-only/);
-  assert.match(api.messages.at(-1)!.text, /ready at/);
+  assert.match(api.messages.at(-2)!.text, /ready at/); assert.match(api.messages.at(-1)!.text, /Thank you for washing/);
 });
 test('a failed SMS does not lose the booking', async () => {
   const p = await api.addProvider(), c = await api.customer();

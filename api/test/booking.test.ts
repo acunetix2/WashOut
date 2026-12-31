@@ -83,3 +83,16 @@ test('unapproved providers are hidden and cannot be booked', async () => {
   assert.equal((await api.call('GET', `/v1/providers/${p.id}`)).status, 404);
   assert.equal((await api.book(c, p, MON_8)).status, 404);
 });
+test('notifications are sorted by kind, and only the owner marks or clears the chosen ones', async () => {
+  const p = await api.addProvider(), c = await api.customer(), other = await api.customer(), b = await api.book(c, p, MON_8);
+  await api.pool.query(`INSERT INTO notifications (user_id, booking_id, title, body) VALUES ($1, $2, 'Wash started', 'x'), ($1, $2, 'Payment received', 'x')`, [c.id, b.body.id]);
+  const list = async () => (await api.call('GET', '/v1/notifications', undefined, c.token)).body, say = (what: string, body: object, u = c) => api.call('POST', `/v1/notifications/${what}`, body, u.token);
+  const all = (await list()).items as { id: string; kind: string }[], id = (kind: string) => all.find((n) => n.kind === kind)!.id;
+  assert.deepEqual(all.map((n) => n.kind).sort(), ['booking', 'payment', 'wash']);
+  await say('read', { ids: [id('wash')] }); assert.equal((await list()).unread, 2);
+  await say('read', { ids: [id('payment')] }, other); await say('clear', { ids: all.map((n) => n.id) }, other);
+  assert.deepEqual([(await list()).items.length, (await list()).unread], [3, 2], 'nobody else can touch them');
+  assert.equal((await say('clear', {})).status, 400, 'clearing needs a list');
+  assert.equal((await say('clear', { ids: [id('payment')] })).status, 204); assert.equal((await list()).items.length, 2);
+  await say('read', {}); assert.equal((await list()).unread, 0);
+});

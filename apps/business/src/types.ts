@@ -1,12 +1,12 @@
 export interface Me { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean; adminCan: AdminAbility[]; hasPassword: boolean }
 export type Role = 'owner' | 'manager' | 'front_desk' | 'supervisor' | 'wash_bay';
-export type Ability = 'setup' | 'submit' | 'team' | 'reports' | 'desk' | 'assign' | 'work';
+export type Ability = 'setup' | 'submit' | 'money' | 'team' | 'reports' | 'desk' | 'assign' | 'work';
 export type BusinessStatus = 'draft' | 'submitted' | 'info_requested' | 'approved' | 'rejected' | 'suspended' | 'closed';
 export type Step = 'location' | 'hours' | 'bays' | 'photo' | 'services';
 export interface Hours { weekday: number; opens: string; closes: string }
 export interface Bay { id: string; name: string; active: boolean }
 export interface Location {
-  id: string; name: string; area: string; address: string; lat: number; lng: number; active: boolean; photoUrl: string | null;
+  id: string; name: string; area: string; address: string; lat: number; lng: number; active: boolean; photoUrl: string | null; photos: { id: string; url: string }[];
   confirmationMode: 'instant' | 'manual'; slotIntervalMinutes: number; bookingWindowDays: number; cancelCutoffMinutes: number | null; rescheduleCutoffMinutes: number | null;
   hours: Hours[]; bays: Bay[];
 }
@@ -37,6 +37,17 @@ export interface Report {
   days: { date: string; completed: number; valueKes: number }[]; services: { name: string; count: number; valueKes: number }[];
 }
 
+export type PayoutKind = 'mpesa' | 'till' | 'bank';
+export interface PlanPayment { id: string; reference: string; amountKes: number; method: 'mpesa' | 'card'; phone: string | null; status: 'waiting' | 'paid' | 'failed'; checkoutUrl: string | null; createdAt: string; paidAt: string | null; startsAt: string | null; endsAt: string | null }
+export interface Money {
+  connected: boolean; open: boolean; test: boolean; payout: { kind: PayoutKind; bankCode: string; bankName: string; accountNumber: string; updatedAt: string } | null;
+  commissionPercent: number; monthlyPlanKes: number | null; planEndsAt: string | null; canRenew: boolean; plans: PlanPayment[];
+}
+export interface BusinessPayments {
+  items: { id: string; reference: string; bookingId: string; bookingReference: string; registration: string; method: 'mpesa' | 'card'; status: 'paid' | 'refunding' | 'refunded'; amountKes: number; commissionCents: number; feeCents: number; yoursCents: number; direct: boolean; paidAt: string }[];
+  month: { yoursCents: number; paidKes: number; commissionCents: number; feeCents: number }; total: number; page: number; pageSize: number;
+}
+
 // WashOut admin
 export type PlatformRole = 'admin' | 'finance' | 'support';
 export type AdminAbility = 'overview' | 'businesses' | 'review' | 'customers' | 'suspend' | 'bookings' | 'cancel' | 'controls' | 'status' | 'team' | 'audit';
@@ -56,7 +67,7 @@ export interface AdminBookingRow {
   businessId: string; businessName: string; businessPhone: string | null; locationName: string; area: string; bayName: string; customerId: string | null; customerName: string | null; customerPhone: string | null;
 }
 export interface AdminBooking extends AdminBookingRow { canCancel: boolean; services: { name: string; priceKes: number; durationMinutes: number }[]; events: { type: string; status: Status; at: string; role: string | null; by: string | null; reason: string | null }[] }
-export interface Settings { bookingsOpen: boolean; registrationsOpen: boolean; paymentsOpen: boolean; maintenance: boolean; maintenanceMessage: string; maxOpenBookings: number | null; supportPhone: string | null }
+export interface Settings { bookingsOpen: boolean; registrationsOpen: boolean; paymentsOpen: boolean; commissionPercent: number; monthlyPlanKes: number | null; maintenance: boolean; maintenanceMessage: string; maxOpenBookings: number | null; supportPhone: string | null }
 export interface AdminControls { settings: Settings; defaultSupportPhone: string | null; payments: 'off' | 'test' | 'live'; vehicleTypes: { id: string; name: string; active: boolean; vehicles: number }[] }
 export interface AdminStatus {
   checkedAt: string; startedAt: string; range: 'day' | 'quarter'; databaseMb: number; history: { service: string; at: string; ok: number; failed: number; ms: number | null }[]; errors: { id: string; service: string; message: string; at: string }[];

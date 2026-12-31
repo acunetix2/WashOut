@@ -8,6 +8,7 @@ import { daySlots } from './availability.ts';
 const KINDS = ['exterior', 'interior', 'full', 'detailing', 'waxing', 'polishing', 'upholstery', 'other'] as const;
 const VISIBLE = `b.status = 'approved' AND l.active`;
 const COLUMNS = `l.id, b.name, l.area, l.address, l.lat, l.lng, b.description, b.phone, l.photo_path AS "photoPath",
+  ARRAY(SELECT path FROM location_photos f WHERE f.location_id = l.id ORDER BY f.sort) AS photos,
   b.last_reviewed_at AS "verifiedAt", l.slot_interval_minutes, l.booking_window_days, l.confirmation_mode AS "confirmationMode",
   l.cancel_cutoff_minutes AS "cancelCutoffMinutes", l.reschedule_cutoff_minutes AS "rescheduleCutoffMinutes"`;
 
@@ -39,10 +40,11 @@ export function providerRoutes(deps: Deps) {
     const hours = (await deps.pool.query('SELECT weekday, opens, closes FROM location_hours WHERE location_id = $1 ORDER BY weekday', [row.id])).rows
       .map((h) => ({ weekday: h.weekday as number, opens: h.opens.slice(0, 5) as string, closes: h.closes.slice(0, 5) as string }));
     const today = hours.find((h) => h.weekday === weekday(date));
-    const { photoPath, slot_interval_minutes, booking_window_days, ...rest } = row;
+    const { photoPath, photos, slot_interval_minutes, booking_window_days, ...rest } = row;
     return {
       ...rest,
       photoUrl: photoPath ? deps.storage.url(photoPath) : null,
+      photoUrls: photos.map((p: string) => deps.storage.url(p)),
       bookingWindowDays: booking_window_days,
       distanceKm: at ? Math.round(distanceKm(at.lat, at.lng, row.lat, row.lng) * 10) / 10 : null,
       openNow: Boolean(today && now >= nairobiInstant(date, today.opens) && now < nairobiInstant(date, today.closes)),

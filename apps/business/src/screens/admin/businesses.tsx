@@ -89,7 +89,8 @@ function Place({ l }: { l: Location }) {
   return (
     <section className="card pad after"><h2>{l.name}{!l.active && ' (paused)'}</h2>
       <div className="two flat">
-        {l.photoUrl ? <a href={l.photoUrl} target="_blank" rel="noreferrer" className="shot"><img src={l.photoUrl} alt={`Photo of ${l.name}`} /></a> : <span className="noimg shot"><MapPin size={32} weight="fill" aria-hidden /></span>}
+        <div>{l.photoUrl ? <a href={l.photoUrl} target="_blank" rel="noreferrer" className="shot"><img src={l.photoUrl} alt={`Photo of ${l.name}`} /></a> : <span className="noimg shot"><MapPin size={32} weight="fill" aria-hidden /></span>}
+          {l.photos.length > 1 && <div className="thumbs">{l.photos.slice(1).map((p, i) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={`${l.name}, photo ${i + 2}`} /></a>)}</div>}</div>
         <div><dl className="facts"><dt>Address</dt><dd>{l.address}, {l.area}</dd><dt>Bays</dt><dd>{plural(l.bays.filter((x) => x.active).length, 'open bay')}</dd>
           {WEEK.map((d) => { const h = l.hours.find((x) => x.weekday === d); return <Hours key={d} day={DAYS[d]!} text={h ? `${h.opens} to ${h.closes}` : 'Closed'} />; })}</dl>
           <a className="map" href={`https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}`} target="_blank" rel="noreferrer"><NavigationArrow size={20} weight="fill" aria-hidden /> Check on the map</a></div>

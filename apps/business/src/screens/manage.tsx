@@ -23,7 +23,7 @@ export function Locations() {
       {!loc ? <Empty icon={MapPin} title="No location yet" action={add}>Add where customers bring their vehicles.</Empty> : <>
         {business.locations.length > 1 && <Tabs label="Location" value={loc.id} onChange={setId} options={business.locations.map((l) => [l.id, l.name])} />}
         <section className="card place">{loc.photoUrl ? <img src={loc.photoUrl} alt="" /> : <span className="noimg"><MapPin size={32} weight="fill" aria-hidden /></span>}<div><h2>{loc.name}</h2><p>{loc.address}, {loc.area}</p><p>{plural(loc.bays.filter((b) => b.active).length, 'open bay')}{!loc.active && ' · Paused'}</p></div></section>
-        <Tabs label="Edit" value={part} onChange={setPart} options={[['hours', 'Hours'], ['bays', 'Bays'], ['rules', 'Booking rules'], ['photo', 'Photo'], ['address', 'Address']]} />
+        <Tabs label="Edit" value={part} onChange={setPart} options={[['hours', 'Hours'], ['bays', 'Bays'], ['rules', 'Booking rules'], ['photo', 'Photos'], ['address', 'Address']]} />
         <section className="card pad enter" key={loc.id + part}>
           {part === 'hours' && <HoursForm loc={loc} />}{part === 'bays' && <BaysEditor loc={loc} />}{part === 'rules' && <RulesForm loc={loc} />}{part === 'photo' && <PhotoPicker loc={loc} />}{part === 'address' && <LocationForm loc={loc} onDone={() => toast('Address saved')} />}
         </section></>}

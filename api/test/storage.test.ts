@@ -14,7 +14,10 @@ test('R2 uploads are signed, go to the bucket, and report refusals; links use ou
     assert.deepEqual([got!.req.method, got!.req.url, got!.body, got!.req.headers['content-type']], ['PUT', '/washout/providers/p1.jpg', 'photo', 'image/jpeg']);
     assert.match(got!.req.headers.authorization!, /^AWS4-HMAC-SHA256 Credential=key\/\d{8}\/auto\/s3\/aws4_request/);
     assert.ok(!JSON.stringify(got!.req.headers).includes('secret-value'));
-    status = 403;
+    await r2.put('people/a/1.jpg', new Uint8Array(1), 'image/jpeg'); assert.equal(got!.req.headers['cache-control'], 'public, max-age=86400');
+    await r2.remove('people/a/1.jpg'); assert.deepEqual([got!.req.method, got!.req.url], ['DELETE', '/washout/people/a/1.jpg']);
+    status = 404; await r2.remove('people/a/1.jpg');
+    status = 403; await assert.rejects(r2.remove('people/a/1.jpg'), /403/);
     await assert.rejects(r2.put('providers/p1.jpg', new Uint8Array(1), 'image/jpeg'), /403/);
     assert.equal(r2.url('providers/p1.jpg'), 'https://media.example.com/providers/p1.jpg');
   } finally { server.close(); server.closeAllConnections(); }

@@ -8,6 +8,7 @@ export type Role = 'owner' | 'manager' | 'front_desk' | 'supervisor' | 'wash_bay
 const CAN = {
   setup: ['owner', 'manager'],
   submit: ['owner'],
+  money: ['owner'],
   team: ['owner', 'manager'],
   reports: ['owner', 'manager'],
   desk: ['owner', 'manager', 'front_desk', 'supervisor'],

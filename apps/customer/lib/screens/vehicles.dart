@@ -135,10 +135,10 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
   }
 }
 
-Future<bool> confirm(BuildContext context, String title, String message, String action) async =>
+Future<bool> confirm(BuildContext context, String title, String message, String action, {String keep = 'Keep it'}) async =>
     await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(title, style: T.title), const SizedBox(height: Space.sm), Text(message, style: T.body), const SizedBox(height: Space.lg),
           WashButton(action, look: ButtonLook.danger, onPressed: () => Navigator.pop(c, true)), const SizedBox(height: 12),
-          WashButton('Keep it', look: ButtonLook.outline, onPressed: () => Navigator.pop(c, false)),
+          WashButton(keep, look: ButtonLook.outline, onPressed: () => Navigator.pop(c, false)),
         ])))) ?? false;

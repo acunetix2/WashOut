@@ -40,6 +40,7 @@ export async function seed(databaseUrl: string) {
       const loc = (await db.query(
         `INSERT INTO business_locations (business_id, name, area, address, lat, lng, confirmation_mode, cancel_cutoff_minutes, reschedule_cutoff_minutes, photo_path)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9) RETURNING id`, [biz, p.name, p.area, p.address, p.lat, p.lng, p.mode, p.cutoff, p.photo])).rows[0].id;
+      if (p.photo) await db.query('INSERT INTO location_photos (location_id, path, sort) VALUES ($1,$2,1) ON CONFLICT DO NOTHING', [loc, p.photo]);
       for (const h of p.hours) await db.query('INSERT INTO location_hours VALUES ($1,$2,$3,$4)', [loc, ...h]);
       for (let i = 1; i <= p.bays; i++) await db.query('INSERT INTO wash_bays (location_id, name) VALUES ($1,$2)', [loc, `Bay ${i}`]);
       for (const [i, [kind, name, inclusions, minutes, factor]] of services.entries()) {

@@ -30,7 +30,8 @@ await walk({ folder: 'business', port: 4123, sitePort: 5199 }, async (t) => {
   await click('Save and continue'); await heading('Wash bays'); await fill('New bay', 'Bay 2'); await click('Add bay'); await page.getByText('Bay 2').waitFor(); await snap('09-bays');
   await click('Continue'); await heading('Photo'); await snap('10-photo-empty');
   await page.locator('input[type=file]').setInputFiles(file(new URL('apps/customer/assets/images/wash_foam.jpg', root)));
-  await page.locator('.photo img').waitFor(); await snap('10b-photo');
+  await page.locator('.photo img').waitFor(); await page.locator('input[type=file]').setInputFiles(['wash_rinse', 'home_hero'].map((n) => file(new URL(`apps/customer/assets/images/${n}.jpg`, root)))); await page.locator('.shots li').nth(2).waitFor(); await page.getByText('2 photos added').waitFor();
+  await click('Use photo 3 as the cover'); await page.getByText('Cover changed').waitFor(); await click('Remove photo 3'); await heading('Remove this photo?'); await click('Remove photo'); await page.locator('dialog').waitFor({ state: 'detached' }); if (await page.locator('.shots li').count() !== 2) problems.push('photo not removed'); await page.waitForTimeout(4200); await snap('10b-photo');
   await click('Continue'); await heading('No services yet');
   const service = async (kind, prices, inc, picture) => {
     await click('Add service'); await page.getByLabel('Type', { exact: true }).selectOption(kind); await fill("What's included", inc);

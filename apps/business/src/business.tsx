@@ -13,7 +13,7 @@ export const useBusiness = () => {
   return {
     ...c, can: (a: Ability) => c.business.can.includes(a),
     /** Every settings route answers with the whole updated business. */
-    save: async (method: 'POST' | 'PUT', path: string, body: unknown) => {
+    save: async (method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown) => {
       const b = await api<Business>(method, path, body);
       cache.setQueryData(['business', b.id], b);
       return b;

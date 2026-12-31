@@ -4,14 +4,21 @@ export type ChargeStatus = 'success' | 'failed' | 'open' | 'missing';
 export interface Charge { status: ChargeStatus; amountCents?: number; currency?: string; feeCents?: number | null; message?: string }
 export type RefundStatus = 'processed' | 'failed' | 'needs-attention' | 'open' | 'missing';
 
+/** Pays the car wash directly. WashOut keeps the commission, and Paystack takes its fee from the car wash's part. */
+export interface Split { subaccount: string; commissionCents: number }
+export interface Bank { code: string; name: string }
+
 /** What payments needs from a payment company. Tests use a pretend one. */
 export interface PaymentGateway {
   /** True with a test key: everything works, but no money moves. */
   test: boolean;
   /** Asks for the M-Pesa PIN on the customer's phone. */
-  promptMpesa(o: { reference: string; amountCents: number; email: string; phone: string }): Promise<void>;
+  promptMpesa(o: { reference: string; amountCents: number; email: string; phone: string; split?: Split }): Promise<void>;
   /** Makes a Paystack page where the customer types the card, and returns its address. */
-  cardPage(o: { reference: string; amountCents: number; email: string; returnTo: string }): Promise<string>;
+  cardPage(o: { reference: string; amountCents: number; email: string; returnTo: string; split?: Split }): Promise<string>;
+  banks(): Promise<Bank[]>;
+  /** Saves where a business is paid and returns Paystack's code for it. */
+  payoutAccount(o: { name: string; bankCode: string; accountNumber: string }): Promise<string>;
   find(reference: string): Promise<Charge>;
   /** Safe to repeat: the same refund reference is never paid out twice. */
   refund(o: { payment: string; reference: string; amountCents: number }): Promise<void>;
@@ -38,15 +45,24 @@ export function paystack(o: { secretKey: string; webhookSecret?: string; fetch?:
     if (res.status >= 400 && res.status < 500 && res.status !== 429 && res.status !== 408) throw new Refused(`Paystack: ${message}`);
     throw new Error(`Paystack: ${message}`);
   }
+  const split = (s?: Split) => s && { subaccount: s.subaccount, transaction_charge: s.commissionCents, bearer: 'subaccount' };
   return {
     test: !o.secretKey.startsWith('sk_live_'),
     async promptMpesa(p) {
-      const d = await call('POST', '/charge', { email: p.email, amount: p.amountCents, currency: 'KES', reference: p.reference, mobile_money: { phone: p.phone, provider: 'mpesa' } });
+      const d = await call('POST', '/charge', { email: p.email, amount: p.amountCents, currency: 'KES', reference: p.reference, ...split(p.split), mobile_money: { phone: p.phone, provider: 'mpesa' } });
       if (d?.status === 'failed') throw new Refused(`Paystack: ${d.message ?? 'The request was declined'}`);
     },
     async cardPage(p) {
-      const d = await call('POST', '/transaction/initialize', { email: p.email, amount: p.amountCents, currency: 'KES', reference: p.reference, channels: ['card'], callback_url: p.returnTo });
+      const d = await call('POST', '/transaction/initialize', { email: p.email, amount: p.amountCents, currency: 'KES', reference: p.reference, ...split(p.split), channels: ['card'], callback_url: p.returnTo });
       return d.authorization_url as string;
+    },
+    async banks() {
+      const all = await call('GET', '/bank?country=kenya&currency=KES&perPage=100') as { code: string; name: string; type: string }[];
+      return all.filter((b) => b.type === 'kepss').map((b) => ({ code: b.code, name: b.name })).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    async payoutAccount(p) {
+      // Paystack refuses edits to saved details, so every change makes new ones. Money already on its way is not touched.
+      return (await call('POST', '/subaccount', { business_name: p.name, settlement_bank: p.bankCode, account_number: p.accountNumber, percentage_charge: 0 })).subaccount_code as string;
     },
     async find(reference) {
       const d = await call('GET', `/transaction/verify/${encodeURIComponent(reference)}`, undefined, true);
