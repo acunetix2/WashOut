@@ -108,6 +108,12 @@ test('the status page shows a failing service, then its recovery', async () => {
   assert.deepEqual([(await sms()).state, (await sms()).lastError, (await sms()).errors], ['problem', 'No balance', 1]);
   down = false; await send();
   assert.equal((await sms()).state, 'ok');
+  const { history } = (await get('/v1/admin/status', support.token)).body, now = (id: string, h = history) => h.filter((x: any) => x.service === id).at(-1);
+  assert.equal(history.length, 5 * 24);
+  assert.deepEqual([now('sms').ok, now('sms').failed, now('email').ok, now('email').ms], [1, 1, 0, null]);
+  assert.ok(now('api').ok > 5 && now('api').failed === 0);
+  const days = (await get('/v1/admin/status?range=quarter', support.token)).body.history;
+  assert.deepEqual([days.length, now('sms', days).failed], [5 * 90, 1]);
   await recordError(api.pool, 'api', 'Refused +254712345678 and a.b@example.com');
   const all = (await get('/v1/admin/status', support.token)).body;
   assert.deepEqual([all.errors[0].message, all.services.find((s: any) => s.id === 'payments').state], ['Refused [number] and [email]', 'off']);

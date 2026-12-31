@@ -17,8 +17,8 @@ export function AuthLayout({ title, sub, children, back }: { title: string; sub?
       <section className="auth-form"><div className="auth-in" key={title}>
         <div className="auth-logo"><Logo light suffix /></div>
         {back && <button type="button" className="back" onClick={back}><ArrowLeft size={20} weight="bold" aria-hidden /> Back</button>}
-        <h1><Reveal text={title} /></h1>{sub && <p className="sub">{sub}</p>}{children}<LegalLinks />
-      </div></section>
+        <h1><Reveal text={title} /></h1>{sub && <p className="sub">{sub}</p>}{children}
+      </div><LegalLinks /></section>
     </main>
   );
 }

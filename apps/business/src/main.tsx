@@ -78,8 +78,8 @@ function Shell() {
             </Routes></div></BusinessContext>)}</Load></>}</Load>
           {me?.admin && <p className="signed only-phone"><Link to="/admin">Open WashOut admin</Link></p>}
           {starting && (path === '/account' ? <p className="signed"><Link to="/start">Register or join a business</Link></p> : <SignOutLine />)}
-          <LegalLinks />
         </div>
+        <LegalLinks />
       </main>
       {!starting && b && <nav className="bottom" aria-label="Main">{phoneItems.map((i) => <Tab key={i.to} i={i} />)}{items.length > 5 && <button type="button" onClick={() => setMore(true)}><DotsThree size={24} weight="bold" aria-hidden /><span>More</span></button>}</nav>}
       {more && <Dialog title="More" onClose={() => setMore(false)}><nav className="more">{items.slice(4).map((i) => <Tab key={i.to} i={i} onClick={() => setMore(false)} />)}</nav></Dialog>}

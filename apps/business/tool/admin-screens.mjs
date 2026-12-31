@@ -28,6 +28,9 @@ await walk({ folder: 'admin', port: 4124, sitePort: 5198 }, async (t) => {
     if (ago) await db.query(`UPDATE bookings SET starts_at = starts_at - make_interval(days => $2), ends_at = ends_at - make_interval(days => $2), status = $3 WHERE id = $1`, [b.id, ago + 1, ago === 3 ? 'confirmed' : 'collected']);
   }
 
+  // Sample history for the status bars
+  await db.query(`INSERT INTO service_stats SELECT s, date_trunc('hour', now()) - make_interval(hours => h), 40, CASE WHEN s = 'sms' AND h IN (5, 200) THEN 2 WHEN s = 'email' AND h = 9 THEN 30 ELSE 0 END, 4000 FROM unnest(ARRAY['api','database','sms','email']) s, generate_series(1, 1500) h`);
+
   // Sign up, then become an admin
   const boss = number(); await page.goto('/create-account'); await page.getByLabel('Your name').fill('Wanjiku Admin'); await page.getByLabel('Phone number or email').fill(boss); await page.getByRole('checkbox').check(); await click('Create account');
   await page.getByLabel('6-digit code').fill(await t.codeFor(boss)); await heading('Put your car wash on WashOut'); await run('src/db/admin.ts', boss);
@@ -52,7 +55,7 @@ await walk({ folder: 'admin', port: 4124, sitePort: 5198 }, async (t) => {
   if ((await call('GET', '/support')).phone !== '+254711000222') problems.push('support phone not saved');
   await click('Add vehicle type'); await page.getByLabel('Name', { exact: true }).fill('Golf cart'); await snap('12-vehicle-type'); await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click(); await closed(); await page.getByText('Golf cart').waitFor();
 
-  await go('System status'); await page.getByText('Recent errors').waitFor(); await snap('13-status');
+  await go('System status'); await page.getByText('Recent errors').waitFor(); await page.locator('.ticks').nth(2).hover(); await page.locator('.read').nth(2).getByText('messages').waitFor(); await snap('13-status'); await click('24 hours'); await page.getByText('24 hours ago').first().waitFor(); await snap('13b-status-day');
 
   // A second person joins as support and sees only their pages
   const helper = number(), { page: s } = await t.visitor(small); await s.goto('/create-account'); await s.getByLabel('Your name').fill('Sam Support'); await s.getByLabel('Phone number or email').fill(helper); await s.getByRole('checkbox').check(); await s.getByRole('button', { name: 'Create account' }).click();

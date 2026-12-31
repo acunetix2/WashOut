@@ -59,7 +59,7 @@ export interface AdminBooking extends AdminBookingRow { canCancel: boolean; serv
 export interface Settings { bookingsOpen: boolean; registrationsOpen: boolean; maintenance: boolean; maintenanceMessage: string; maxOpenBookings: number | null; supportPhone: string | null }
 export interface AdminControls { settings: Settings; defaultSupportPhone: string | null; vehicleTypes: { id: string; name: string; active: boolean; vehicles: number }[] }
 export interface AdminStatus {
-  checkedAt: string; startedAt: string; errors: { id: string; service: string; message: string; at: string }[];
+  checkedAt: string; startedAt: string; range: 'day' | 'quarter'; databaseMb: number; history: { service: string; at: string; ok: number; failed: number; ms: number | null }[]; errors: { id: string; service: string; message: string; at: string }[];
   services: { id: string; state: 'ok' | 'problem' | 'unknown' | 'off'; detail: string | null; lastOkAt: string | null; lastErrorAt: string | null; lastError: string | null; errors: number }[];
 }
 export interface AdminMember { id: string; name: string | null; phone: string | null; role: PlatformRole }

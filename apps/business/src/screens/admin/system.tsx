@@ -3,10 +3,10 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, get } from '../../api.ts';
-import { phone, plural } from '../../format.ts';
+import { dayShort, phone, plural } from '../../format.ts';
 import { useSession } from '../../session.tsx';
 import type { AdminAudit, AdminControls, AdminMember, AdminStatus, Paged, PlatformRole, Settings } from '../../types.ts';
-import { Button, Choices, Dialog, Empty, Field, Load, Problem, Select, Switch, TextArea, useSave, useToast } from '../../ui.tsx';
+import { Button, Choices, Dialog, Empty, Field, Load, Problem, Select, Switch, Tabs, TextArea, useSave, useToast } from '../../ui.tsx';
 import { Pager, initial, useCan, useFilters, when } from './parts.tsx';
 
 // Controls
@@ -57,18 +57,43 @@ function Rules({ d }: { d: AdminControls }) {
 }
 
 // System status
-const SERVICE: Record<string, [string, string]> = { api: ['API', 'Answers the apps and this portal'], database: ['Database', 'Keeps accounts and bookings'], sms: ['SMS', 'Sign-in codes and booking messages'], email: ['Email', 'Codes and account emails'], photos: ['Photos', 'Car wash photos'], payments: ['Payments', 'Not connected yet'] };
+type Point = AdminStatus['history'][number];
+const SERVICE: Record<string, [name: string, about: string, call: string]> = { api: ['API', 'Answers the apps and this portal', 'request'], database: ['Database', 'Keeps accounts and bookings', 'check'], sms: ['SMS', 'Sign-in codes and booking messages', 'message'], email: ['Email', 'Codes and account emails', 'email'], photos: ['Photos', 'Car wash photos', 'upload'], payments: ['Payments', 'Not connected yet', 'payment'] };
 const STATE: Record<AdminStatus['services'][number]['state'], [string, string, Icon]> = { ok: ['good', 'Working', CheckCircle], problem: ['bad', 'Problem', WarningCircle], unknown: ['plain', 'Not used yet', Question], off: ['plain', 'Off', XCircle] };
+const tone = (p: Point) => { const all = p.ok + p.failed; return !all ? 'idle' : !p.failed ? 'ok' : p.failed / all < 0.1 ? 'some' : 'many'; };
+/** One bar per hour or day. Point at a bar, or use the arrow keys, to read it. */
+function Strip({ points, hourly, call, name }: { points: Point[]; hourly: boolean; call: string; name: string }) {
+  const [on, setOn] = useState<number | null>(null), p = on === null ? null : points[on]!, all = p ? p.ok + p.failed : 0;
+  const text = p && `${hourly ? when(p.at) : dayShort(p.at)}: ${all ? `${plural(all, call)}, ${p.failed ? `${p.failed} failed` : 'all worked'}${p.ms === null ? '' : `, ${p.ms} ms on average`}` : 'not used'}`;
+  const move = (n: number) => setOn((v) => Math.min(points.length - 1, Math.max(0, (v ?? points.length) + n)));
+  return (
+    <div className="strip">
+      <div className="ticks" role="group" tabIndex={0} aria-label={`${name}, ${hourly ? 'last 24 hours' : 'last 90 days'}. Use the arrow keys to read each bar.`} onPointerLeave={() => setOn(null)} onBlur={() => setOn(null)}
+        onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setOn(Math.min(points.length - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * points.length)))); }}
+        onKeyDown={(e) => { if (e.key === 'ArrowLeft') move(-1); else if (e.key === 'ArrowRight') move(1); else return; e.preventDefault(); }}>
+        {points.map((x, i) => <i key={x.at} className={`${tone(x)}${i === on ? ' on' : ''}`} aria-hidden />)}
+      </div>
+      <p className="read" aria-live="polite">{text ?? <><span>{hourly ? '24 hours ago' : '90 days ago'}</span><span>{hourly ? 'Now' : 'Today'}</span></>}</p>
+    </div>
+  );
+}
 export function Status() {
-  const q = useQuery({ queryKey: ['admin', 'status'], refetchInterval: 60_000, queryFn: () => get<AdminStatus>('/admin/status') });
+  const [range, setRange] = useState<AdminStatus['range']>('quarter');
+  const q = useQuery({ queryKey: ['admin', 'status', range], refetchInterval: 60_000, placeholderData: keepPreviousData, queryFn: () => get<AdminStatus>(`/admin/status?range=${range}`) });
   return (
     <>
-      <header className="page"><div><h1>System status</h1><p>{q.data ? `Checked ${when(q.data.checkedAt)}` : 'Checking'}</p></div><Button kind="outline" busy={q.isFetching} onClick={() => q.refetch()}>Check again</Button></header>
-      <Load q={q} rows={6}>{(d) => <>
-        <ul className="cards">{d.services.map((s) => { const [tone, label, I] = STATE[s.state], [name, about] = SERVICE[s.id] ?? [s.id, '']; return <li key={s.id} className="card pad service-state"><div className="line"><h2>{name}</h2><span className={`chip ${tone}`}><I size={16} weight="fill" aria-hidden />{label}</span></div>
-          <p>{about}</p>{s.detail && <small>{s.detail}</small>}{s.lastOkAt && <small>Last worked {when(s.lastOkAt)}</small>}{s.lastErrorAt && <small className={s.state === 'problem' ? 'error' : ''}>Last failed {when(s.lastErrorAt)}{s.lastError && `: ${s.lastError}`}</small>}{s.errors > 0 && <small>{plural(s.errors, 'failure')} in the last 24 hours</small>}</li>; })}</ul>
+      <header className="page"><div><h1>System status</h1><p>{q.data ? `Checked ${when(q.data.checkedAt)}` : 'Checking'}</p></div><Tabs label="Period" value={range} onChange={setRange} options={[['quarter', '90 days'], ['day', '24 hours']]} /></header>
+      <Load q={q} rows={6}>{(d) => { const down = d.services.filter((s) => s.state === 'problem').map((s) => SERVICE[s.id]?.[0] ?? s.id); return <>
+        <div className={`all ${down.length ? 'bad' : 'good'}`} role="status">{down.length ? <WarningCircle size={22} weight="fill" aria-hidden /> : <CheckCircle size={22} weight="fill" aria-hidden />}<div><b>{down.length ? `Problem with ${down.join(' and ')}` : 'Everything is working'}</b><p>{down.length ? 'See the details below.' : 'No service is failing right now.'}</p></div></div>
+        <section className={`card services${q.isPlaceholderData ? ' stale' : ''}`}><ul>{d.services.map((s) => {
+          const [name, about, call] = SERVICE[s.id] ?? [s.id, '', 'call'], [color, label, I] = STATE[s.state], points = d.history.filter((p) => p.service === s.id), ok = points.reduce((n, p) => n + p.ok, 0), all = ok + points.reduce((n, p) => n + p.failed, 0);
+          return <li key={s.id}><div className="line"><h2><I size={18} weight="fill" className={color} aria-hidden />{name}<span className="hide">{label}</span></h2><span className="share">{all ? `${ok === all ? 100 : (Math.floor((ok * 1000) / all) / 10).toFixed(1)}% worked` : s.state === 'off' ? 'Off' : 'Not used yet'}</span></div>
+            {points.length > 0 && <Strip points={points} hourly={d.range === 'day'} call={call} name={name} />}
+            <small>{[about, s.detail, s.id === 'database' && `${d.databaseMb} MB used`].filter(Boolean).join(' · ')}</small>
+            {s.lastErrorAt && <small className={s.state === 'problem' ? 'error' : ''}>Last failed {when(s.lastErrorAt)}{s.lastError && `: ${s.lastError}`}</small>}</li>; })}</ul>
+          <p className="key"><span><i className="ok" />All worked</span><span><i className="some" />Some failed</span><span><i className="many" />10% or more failed</span><span><i className="idle" />Not used</span></p></section>
         <section className="card pad after"><h2>Recent errors</h2>{d.errors.length ? <ul className="events">{d.errors.map((e) => <li key={e.id}><div><b>{SERVICE[e.service]?.[0] ?? e.service}</b><p>{e.message}</p></div><time dateTime={e.at}>{when(e.at)}</time></li>)}</ul> : <p>None recorded.</p>}</section>
-      </>}</Load>
+      </>; }}</Load>
     </>
   );
 }

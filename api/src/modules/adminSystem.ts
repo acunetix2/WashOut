@@ -6,6 +6,7 @@ import type { Deps } from '../lib/context.ts';
 import { inTransaction } from '../lib/context.ts';
 import { ApiError, notFound } from '../lib/errors.ts';
 import { phoneSchema } from '../lib/phone.ts';
+import { saveCounts } from '../lib/health.ts';
 import { forgetSettings, settings, settingsSchema } from '../lib/settings.ts';
 import { userOf } from './auth.ts';
 
@@ -56,10 +57,12 @@ export function adminSystemRoutes(deps: Deps) {
   });
 
   // System status
-  r.get('/admin/status', ...can('status'), async (_req, res) => {
+  r.get('/admin/status', ...can('status'), async (req, res) => {
+    const { range } = z.object({ range: z.enum(['day', 'quarter']).default('day') }).parse(req.query), step = range === 'day' ? 'hour' : 'day';
+    await saveCounts(deps.pool);
     const timed = async <T>(work: () => Promise<T>) => { const at = performance.now(); const value = await work(); return { value, ms: Math.round(performance.now() - at) }; };
     const failed = (e: unknown) => ({ failed: e instanceof Error ? e.message : 'Unknown error' });
-    const [db, info, health, errors, photo, balance] = await Promise.all([
+    const [db, info, health, errors, photo, balance, stats] = await Promise.all([
       timed(() => deps.pool.query('SELECT 1')),
       deps.pool.query(`SELECT pg_database_size(current_database())::float8 AS size, (SELECT max(name) FROM schema_migrations) AS version`),
       deps.pool.query(`SELECT h.service, h.last_ok_at AS "lastOkAt", h.last_error_at AS "lastErrorAt", h.last_error AS "lastError",
@@ -67,6 +70,11 @@ export function adminSystemRoutes(deps: Deps) {
       deps.pool.query('SELECT id, service, message, created_at AS at FROM system_errors ORDER BY id DESC LIMIT 30'),
       deps.checkPhotos ? timed(deps.checkPhotos).catch(failed) : null,
       deps.smsBalance ? deps.smsBalance().then((value) => ({ value }), failed) : null,
+      // Whole hours, or whole days in Nairobi.
+      deps.pool.query(`SELECT s.service, t.at AT TIME ZONE 'Africa/Nairobi' AS at, coalesce(sum(x.ok), 0)::int AS ok, coalesce(sum(x.failed), 0)::int AS failed, round(sum(x.total_ms) / nullif(sum(x.ok + x.failed), 0))::int AS ms
+        FROM unnest(ARRAY['api','database','sms','email','photos']) s(service)
+        CROSS JOIN generate_series(date_trunc($1, now() AT TIME ZONE 'Africa/Nairobi') - $2::interval, date_trunc($1, now() AT TIME ZONE 'Africa/Nairobi'), ('1 ' || $1)::interval) t(at)
+        LEFT JOIN service_stats x ON x.service = s.service AND date_trunc($1, x.hour AT TIME ZONE 'Africa/Nairobi') = t.at GROUP BY s.service, t.at ORDER BY t.at`, [step, range === 'day' ? '23 hours' : '89 days']),
     ]);
     const seen = Object.fromEntries(health.rows.map((h) => [h.service, h]));
     /** A service is in trouble when its latest call failed. With no calls yet, nothing is claimed. */
@@ -78,13 +86,14 @@ export function adminSystemRoutes(deps: Deps) {
       services: [
         // This answer proves the API works, so only recent failures count against it.
         row('api', { state: seen.api?.errors ? 'problem' : 'ok' }),
-        row('database', { state: db.ms > 1000 ? 'problem' : 'ok', detail: `Answers in ${db.ms} ms · ${(info.rows[0].size / 1048576).toFixed(1)} MB used · version ${info.rows[0].version.slice(0, 3)}` }),
+        row('database', { state: db.ms > 1000 ? 'problem' : 'ok', detail: `Answers in ${db.ms} ms · version ${info.rows[0].version.slice(0, 3)}` }),
         row('sms', { detail: balance ? ('failed' in balance ? "Couldn't read the SMS balance" : `SMS balance: ${balance.value}`) : null }),
         row('email'),
         row('photos', photo ? { state: wrong ? 'problem' : 'ok', detail: wrong ? photo.failed : `Answers in ${photo.ms} ms` } : {}),
         { ...row('payments'), state: 'off' },
       ],
-      errors: errors.rows,
+      errors: errors.rows, range, databaseMb: Math.round(info.rows[0].size / 104857.6) / 10,
+      history: stats.rows,
     });
   });
 

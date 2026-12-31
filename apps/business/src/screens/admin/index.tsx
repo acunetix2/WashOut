@@ -50,8 +50,8 @@ export default function Admin() {
           {pages.filter(([, a]) => can(a)).map(([p, , el]) => <Route key={p} path={p} element={el} />)}<Route path="/admin/account" element={<Account />} /><Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes></div>
           <p className="signed">Signed in as {me?.fullName}. <button type="button" className="link" disabled={out.busy} onClick={() => out.run(signOut)}><SignOut size={16} aria-hidden /> Sign out</button></p><Problem>{out.error?.message}</Problem>
-          <LegalLinks />
         </div>
+        <LegalLinks />
       </main>
       <nav className="bottom" aria-label="Main">{items.slice(0, 4).map((i) => <Tab key={i.to} i={i} />)}<button type="button" onClick={() => setMore(true)}><DotsThree size={24} weight="bold" aria-hidden /><span>More</span></button></nav>
       {more && <Dialog title="More" onClose={() => setMore(false)}><nav className="more">{items.slice(4).map((i) => <Tab key={i.to} i={i} onClick={() => setMore(false)} />)}{portal(() => setMore(false))}</nav></Dialog>}

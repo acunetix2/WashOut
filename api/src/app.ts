@@ -7,7 +7,7 @@ import { ZodError } from 'zod';
 import { createAuth } from './lib/betterAuth.ts';
 import type { Deps } from './lib/context.ts';
 import { ApiError } from './lib/errors.ts';
-import { recordError } from './lib/health.ts';
+import { count, recordError } from './lib/health.ts';
 import { settings, supportPhone } from './lib/settings.ts';
 import { localMedia, localStorage } from './lib/storage.ts';
 import { authRoutes } from './modules/auth.ts';
@@ -35,6 +35,12 @@ export function createApp(deps: Deps) {
     if (isIP(ip) && given.length === secret.length && timingSafeEqual(given, secret)) Object.defineProperty(req, 'ip', { value: ip });
     next();
   });
+  // For the bars on the system status page. A server error counts as a failure; a refused request does not.
+  app.use('/v1', (_req, res, next) => {
+    const at = performance.now();
+    res.on('finish', () => count(deps.pool, 'api', res.statusCode < 500 || res.locals.closed === true, performance.now() - at, deps.background));
+    next();
+  });
   app.use(express.json({ limit: '100kb' }));
   if (deps.localPhotos || deps.storage === localStorage) app.use('/media', express.static(localMedia, { maxAge: '1d', index: false }));
   app.get('/health', async (_req, res) => {
@@ -43,9 +49,10 @@ export function createApp(deps: Deps) {
   });
   app.get('/v1/support', async (_req, res) => { res.json({ phone: await supportPhone(deps) }); });
   // Signing in, account details and the admin pages keep working, so WashOut can turn this off again.
-  app.use('/v1', async (req, _res, next) => {
+  app.use('/v1', async (req, res, next) => {
     if (/^\/(auth|me|admin)(\/|$)|^\/business\/me$/.test(req.path)) return next();
     const s = await settings(deps);
+    res.locals.closed = s.maintenance;
     if (s.maintenance) throw new ApiError(503, 'MAINTENANCE', s.maintenanceMessage || 'WashOut is being updated. Please try again soon.');
     next();
   });

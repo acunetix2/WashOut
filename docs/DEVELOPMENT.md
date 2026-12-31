@@ -104,7 +104,7 @@ npm run review -w api -- --live                            # the same, on the li
 `api/src/lib/adminAccess.ts` holds this list and the API checks it on every call. Suspending, cancelling and changing controls need a reason or are logged with the old and new value.
 
 - Controls (`api/src/lib/settings.ts`) are kept in the `settings` table and read again every 15 seconds. Maintenance mode closes everything except sign-in, accounts and `/admin`.
-- System status (`api/src/lib/health.ts`) shows the last real SMS, email and photo call, not a test message. Failed requests are recorded without personal details.
+- System status (`api/src/lib/health.ts`) shows the last real SMS, email and photo call, not a test message. Failed requests are recorded without personal details. The bars come from hourly counts in `service_stats`, saved a few seconds after each call and kept for 100 days.
 
 ### Car wash roles
 
