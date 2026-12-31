@@ -14,6 +14,7 @@ import 'package:washout/data/wallet.dart';
 import 'package:washout/main.dart';
 import 'package:washout/screens/auth.dart';
 import 'package:washout/screens/bookings.dart';
+import 'package:washout/screens/card.dart';
 import 'package:washout/screens/contact.dart';
 import 'package:washout/screens/profile.dart';
 import 'package:washout/screens/provider_detail.dart';
@@ -471,8 +472,14 @@ void main() {
     final w = ApiWallet(walletApi({'GET /v1/wallet': (_) => {'open': true, 'test': false, 'items': [payment('waiting', method: 'card', page: 'https://checkout.paystack.com/x')]}}));
     await w.refresh();
     await t.pumpWidget(host(stateWith({}, wallet: w), const PaymentStatusScreen('pay1'), scale: 2)); await t.pump(const Duration(milliseconds: 500));
-    expect(find.text('Finish on the card page'), findsOneWidget);
+    expect(find.text('Finish your card payment'), findsOneWidget);
     expect(t.takeException(), null);
     await t.pumpWidget(const SizedBox());
+  });
+  test('the card screen closes only on the pages that mean it is finished', () {
+    for (final (url, done) in [('https://api.aventorgo.xyz/v1/payments/done?reference=WP-1', true), ('https://standard.paystack.co/close', true),
+        ('https://checkout.paystack.com/x', false), ('https://bank.example/approve?next=https://api.aventorgo.xyz/v1/payments/done', false)]) {
+      expect(cardPageDone(Uri.parse(url)), done, reason: url);
+    }
   });
 }

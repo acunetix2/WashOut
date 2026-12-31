@@ -68,7 +68,7 @@ Better Auth (`api/src/lib/betterAuth.ts`) owns accounts, sessions, passwords and
 
 The wallet and vehicle check-in are Release 2. Show them with `--dart-define=PREVIEW_RELEASE_2=true`. Wallet payments are practice only: they stay in the phone's memory (`lib/data/wallet.dart`), take no money and are gone when the app closes.
 
-Real payments go through Paystack (`api/src/lib/paystack.ts`, `api/src/modules/payments.ts`). Set `PAYSTACK_SECRET_KEY` in `api/.env`, set the webhook address in Paystack to `<API address>/v1/payments/webhook`, then turn on "Customers can pay in the app" in the admin portal under Controls. The Wallet tab then appears in normal builds. With an `sk_test_` key no money moves and the app says so. Cancelling a paid booking refunds it automatically.
+Real payments go through Paystack (`api/src/lib/paystack.ts`, `api/src/modules/payments.ts`). Set `PAYSTACK_SECRET_KEY` in `api/.env`, set the webhook address in Paystack to `<API address>/v1/payments/webhook`, then turn on "Customers can pay in the app" in the admin portal under Controls. The Wallet tab then appears in normal builds. In test mode M-Pesa only accepts 0710 000 000. With an `sk_test_` key no money moves and the app says so. Cancelling a paid booking refunds it automatically.
 The M-Pesa logo comes from Wikimedia Commons and is a trademark: get Safaricom's approval before launch.
 
 ## Business portal

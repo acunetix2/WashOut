@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../data/api.dart';
 import '../data/app_state.dart';
 import '../data/format.dart';
@@ -14,6 +13,7 @@ import '../widgets/buttons.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import 'bookings.dart';
+import 'card.dart';
 import 'shell.dart';
 
 /// Pages of the paying flow share this name, so they all close together once the customer confirms.
@@ -313,9 +313,10 @@ class _MpesaNumberScreenState extends State<MpesaNumberScreen> {
       );
 }
 
-/// Opens Paystack's card page. The card number never passes through this app.
-Future<void> _openCard(BuildContext context, String url) async {
-  if (!await launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView).catchError((_) => false) && context.mounted) toast(context, "Couldn't open the card page on this phone.");
+/// Shows the card form, then asks at once how the payment ended.
+Future<void> _openCard(NavigatorState nav, Wallet wallet, Payment p) async {
+  await nav.push(screenRoute<void>(CardScreen(p.checkoutUrl!)));
+  await wallet.follow(p.id);
 }
 
 /// Step 2: check, then swipe to pay.
@@ -349,9 +350,9 @@ class _PaymentOverviewScreenState extends State<PaymentOverviewScreen> {
     }
     if (!mounted) return;
     if (p == null) return setState(() { _busy = false; _error = error; });
-    final url = p.checkoutUrl;
-    if (url != null) unawaited(_openCard(context, url));
-    unawaited(Navigator.pushAndRemoveUntil(context, screenRoute(PaymentStatusScreen(p.id)), (r) => r.isFirst || r.settings.name != _payFlow));
+    final nav = Navigator.of(context);
+    unawaited(nav.pushAndRemoveUntil(screenRoute(PaymentStatusScreen(p.id)), (r) => r.isFirst || r.settings.name != _payFlow));
+    if (p.state == PayState.waiting && p.checkoutUrl != null) unawaited(_openCard(nav, wallet, p));
   }
 
   @override
@@ -371,7 +372,7 @@ class _PaymentOverviewScreenState extends State<PaymentOverviewScreen> {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Payment method', style: T.small), Text(method.label, style: T.strong), if (mpesa && phone != null) Text(prettyPhone(phone), style: T.small)])),
           _Mark(method, width: mpesa ? 88 : 28),
         ])),
-        if (method == PayWith.card) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text("You enter the card on the payment company's page. WashOut does not see the number.", style: T.small)),
+        if (method == PayWith.card) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text('You enter your card next, on a secure form from Paystack. WashOut does not see the number.', style: T.small)),
         const SizedBox(height: Space.md),
         const SectionTitle('Booking details'),
         AppCard(child: Column(children: [
@@ -424,14 +425,14 @@ class _Waiting extends StatelessWidget {
     return WashPage(children: [
       const SizedBox(height: Space.xxl),
       const Center(child: WashLoader(size: 104)), const SizedBox(height: Space.xl),
-      Semantics(liveRegion: true, header: true, child: RevealText(mpesa ? 'Check your phone' : p.checkoutUrl != null ? 'Finish on the card page' : 'Processing payment', style: T.display, align: TextAlign.center)), const SizedBox(height: Space.sm),
-      Text(mpesa ? 'Enter your M-Pesa PIN${p.phone == null ? '' : ' on ${prettyPhone(p.phone!)}'} to pay ${kes(p.amountKes)}.' : p.checkoutUrl != null ? 'Enter your card there to pay ${kes(p.amountKes)}. The result shows here.' : 'Please wait while we confirm your payment.', style: T.body, textAlign: TextAlign.center),
+      Semantics(liveRegion: true, header: true, child: RevealText(mpesa ? 'Check your phone' : p.checkoutUrl != null ? 'Finish your card payment' : 'Processing payment', style: T.display, align: TextAlign.center)), const SizedBox(height: Space.sm),
+      Text(mpesa ? 'Enter your M-Pesa PIN${p.phone == null ? '' : ' on ${prettyPhone(p.phone!)}'} to pay ${kes(p.amountKes)}.' : p.checkoutUrl != null ? 'Enter your card to pay ${kes(p.amountKes)}.' : 'Please wait while we confirm your payment.', style: T.body, textAlign: TextAlign.center),
       if (mpesa) const Padding(padding: EdgeInsets.only(top: Space.lg), child: Center(child: _Mark(PayWith.mpesa, width: 120))),
       const SizedBox(height: Space.lg),
       Text('You can leave this page. Your wallet will show the result.', style: T.small, textAlign: TextAlign.center),
       const SizedBox(height: Space.xl),
-      if (p.checkoutUrl case final url?) ...[
-        WashButton('Open the card page', onPressed: () => _openCard(context, url)), const SizedBox(height: 12),
+      if (p.checkoutUrl != null) ...[
+        WashButton('Enter card', onPressed: () => _openCard(Navigator.of(context), wallet, p)), const SizedBox(height: 12),
         WashButton('Pay another way', look: ButtonLook.outline, onPressed: () => Navigator.pushReplacement(context, screenRoute(PaymentScreen(p.booking), name: _payFlow))), const SizedBox(height: Space.md),
       ],
       if (wallet is! PracticeWallet) const PracticeNote()
