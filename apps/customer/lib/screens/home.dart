@@ -86,7 +86,7 @@ class _Hero extends StatelessWidget {
           const SizedBox(height: Space.sm),
           Row(children: [const WashLogo(light: true, size: 22), const Spacer(), BellButton(dark: true, onTap: onBell)]),
           const SizedBox(height: Space.lg),
-          FractionallySizedBox(widthFactor: .72, child: Semantics(header: true, child: RevealText('Find the perfect car wash ', accent: 'near you', style: T.display.copyWith(color: Colors.white, fontSize: 25)))),
+          FractionallySizedBox(widthFactor: .72, child: Semantics(header: true, child: RevealText('Find the perfect car wash ', accent: 'near you', style: T.display.copyWith(color: Colors.white, fontSize: 23)))),
           const SizedBox(height: Space.sm),
           Text('Cleaner car. Happier you.', style: T.body.copyWith(color: const Color(0xFFD3DAEA))),
           const SizedBox(height: 12),

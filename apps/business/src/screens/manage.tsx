@@ -2,6 +2,7 @@ import { ChartBar, MapPin, PaperPlaneTilt, Plus, UserPlus } from '@phosphor-icon
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, get } from '../api.ts';
+import { Bars } from '../chart.tsx';
 import { useBusiness } from '../business.tsx';
 import { BUSINESS_STATUS, ROLES, addDays, dayShort, duration, kes, noon, phone, plural, today } from '../format.ts';
 import { useSession } from '../session.tsx';
@@ -71,29 +72,12 @@ export function Reports() {
           {([['Finished washes', r.completed], ['App bookings', r.appBookings], ['Walk-ins', r.walkIns], ['Cancelled', r.cancelled], ['Average wash', r.averageWashMinutes === null ? '–' : duration(r.averageWashMinutes)], ['Returning app customers', `${r.returning} of ${r.customers}`]] as const).map(([l, v]) => <div key={l} className="card tile"><p>{l}</p><strong>{v}</strong></div>)}
         </div>
         {r.completed === 0 ? <Empty icon={ChartBar} title="No finished washes yet">They'll show up here once vehicles are washed.</Empty> : <div className="two">
-          {r.days.length > 1 && <Bars days={r.days} />}
+          {r.days.length > 1 && <Bars title="Finished washes by day" days={r.days.map((d) => ({ date: d.date, count: d.completed, note: kes(d.valueKes) }))} one="wash" many="washes" noteTitle="Value" />}
           <section className="card pad"><h2>Services</h2><table><thead><tr><th>Service</th><th>Washes</th><th>Value</th></tr></thead><tbody>{r.services.map((s) => <tr key={s.name}><td>{s.name}</td><td>{s.count}</td><td>{kes(s.valueKes)}</td></tr>)}</tbody></table></section></div>}
       </div>}</Load>
     </>
   );
 }
-/** One measure, one colour. Every bar can be reached by pointer or keyboard, and the table holds the same numbers. */
-function Bars({ days }: { days: Report['days'] }) {
-  const [on, setOn] = useState<number | null>(null), max = Math.max(...days.map((d) => d.completed)), step = max <= 4 ? 1 : Math.ceil(max / 4), top = Math.max(step, Math.ceil(max / step) * step);
-  const every = Math.ceil(days.length / 7), at = on === null ? null : days[on]!;
-  return (
-    <section className="card pad"><h2>Finished washes by day</h2>
-      <div className="chart" onPointerLeave={() => setOn(null)}>
-        <div className="grid" aria-hidden>{Array.from({ length: top / step + 1 }, (_, i) => <i key={i} style={{ bottom: `${(i * step * 100) / top}%` }}><span>{i * step}</span></i>)}</div>
-        <div className="bars">{days.map((d, i) => <button type="button" key={d.date} aria-label={`${dayShort(noon(d.date))}: ${plural(d.completed, 'wash', 'washes')}, ${kes(d.valueKes)}`} onPointerEnter={() => setOn(i)} onFocus={() => setOn(i)} onBlur={() => setOn(null)}><i style={{ height: `${(d.completed * 100) / top}%` }} /></button>)}</div>
-        {at && <div className="tip" style={{ left: `${Math.min(84, Math.max(16, ((on! + 0.5) * 100) / days.length))}%` }} aria-hidden><b>{plural(at.completed, 'wash', 'washes')}</b><span>{dayShort(noon(at.date))}<br />{kes(at.valueKes)}</span></div>}
-      </div>
-      <div className="axis" aria-hidden>{days.map((d, i) => <span key={d.date}>{(days.length - 1 - i) % every === 0 ? (days.length <= 7 ? dayShort(noon(d.date)).slice(0, 3) : Number(d.date.slice(8))) : ''}</span>)}</div>
-      <details><summary>Show as a table</summary><table><thead><tr><th>Day</th><th>Washes</th><th>Value</th></tr></thead><tbody>{days.map((d) => <tr key={d.date}><td>{dayShort(noon(d.date))}</td><td>{d.completed}</td><td>{kes(d.valueKes)}</td></tr>)}</tbody></table></details>
-    </section>
-  );
-}
-
 export function Details() {
   const { business: b, save, can } = useBusiness(), toast = useToast(), cache = useQueryClient(), [tone, label] = BUSINESS_STATUS[b.status];
   return (

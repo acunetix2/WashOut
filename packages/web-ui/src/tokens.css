@@ -35,10 +35,10 @@
   --radius-pill: 999px;
   --size-touch: 48px;
   --size-button: 56px;
-  --font-display: 1.75rem;
-  --font-title: 1.25rem;
-  --font-body: 1rem;
-  --font-label: 0.875rem;
+  --font-display: 1.625rem;
+  --font-title: 1.125rem;
+  --font-body: 0.9375rem;
+  --font-label: 0.8125rem;
   --font-caption: 0.75rem;
   --motion-press: 150ms;
   --motion-state: 200ms;

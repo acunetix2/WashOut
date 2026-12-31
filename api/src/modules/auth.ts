@@ -9,6 +9,7 @@ import { inTransaction, sendMail } from '../lib/context.ts';
 import { alreadyJoinedMail, accountDeletedMail, emailChangedMail, passwordChangedMail } from '../lib/emailTemplate.ts';
 import { ApiError } from '../lib/errors.ts';
 import { phoneSchema } from '../lib/phone.ts';
+import { adminAbilities } from '../lib/adminAccess.ts';
 import { deleteAccount, refuseIfBusy } from '../lib/deleteAccount.ts';
 import { rateLimit } from '../lib/rateLimit.ts';
 
@@ -77,10 +78,11 @@ export async function getMe(db: Db, id: string) {
   const { rows } = await db.query(
     `SELECT u.id, u.phone, CASE WHEN u.email_verified THEN u.email END AS email, p.full_name AS "fullName",
        CASE WHEN p.user_id IS NULL THEN nullif(u.name, '') END AS "suggestedName",
-       u.platform_role IS NOT DISTINCT FROM 'admin' AS admin,
+       u.platform_role AS "platformRole",
        EXISTS (SELECT 1 FROM auth_accounts a WHERE a.user_id = u.id AND a.provider_id = 'credential' AND a.password IS NOT NULL) AS "hasPassword"
      FROM users u LEFT JOIN customer_profiles p ON p.user_id = u.id WHERE u.id = $1`, [id]);
-  return rows[0] as { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean; hasPassword: boolean };
+  const { platformRole, ...me } = rows[0];
+  return { ...me, admin: !!platformRole, adminCan: adminAbilities(platformRole) } as { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean; adminCan: string[]; hasPassword: boolean };
 }
 
 async function saveProfile(deps: Deps, db: Db, id: string, fullName: string) {

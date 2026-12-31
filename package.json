@@ -15,6 +15,7 @@
     "api": "npm run dev -w api",
     "business": "npm run dev -w @washout/business",
     "business:screens": "npm run screens -w @washout/business",
+    "admin:screens": "npm run screens:admin -w @washout/business",
     "test:api": "npm test -w api"
   },
   "devDependencies": {

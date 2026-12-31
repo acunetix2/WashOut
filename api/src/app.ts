@@ -7,10 +7,14 @@ import { ZodError } from 'zod';
 import { createAuth } from './lib/betterAuth.ts';
 import type { Deps } from './lib/context.ts';
 import { ApiError } from './lib/errors.ts';
+import { recordError } from './lib/health.ts';
+import { settings, supportPhone } from './lib/settings.ts';
 import { localMedia, localStorage } from './lib/storage.ts';
 import { authRoutes } from './modules/auth.ts';
 import { bookingRoutes } from './modules/bookings.ts';
 import { adminRoutes } from './modules/admin.ts';
+import { adminOpsRoutes } from './modules/adminOps.ts';
+import { adminSystemRoutes } from './modules/adminSystem.ts';
 import { businessRoutes } from './modules/business.ts';
 import { businessBookingRoutes } from './modules/businessBookings.ts';
 import { notificationRoutes } from './modules/notifications.ts';
@@ -32,14 +36,21 @@ export function createApp(deps: Deps) {
     next();
   });
   app.use(express.json({ limit: '100kb' }));
-  if (deps.storage === localStorage) app.use('/media', express.static(localMedia, { maxAge: '1d', index: false }));
+  if (deps.localPhotos || deps.storage === localStorage) app.use('/media', express.static(localMedia, { maxAge: '1d', index: false }));
   app.get('/health', async (_req, res) => {
     await deps.pool.query('SELECT 1');
     res.json({ ok: true });
   });
-  app.get('/v1/support', (_req, res) => { res.json({ phone: deps.supportPhone || null }); });
+  app.get('/v1/support', async (_req, res) => { res.json({ phone: await supportPhone(deps) }); });
+  // Signing in, account details and the admin pages keep working, so WashOut can turn this off again.
+  app.use('/v1', async (req, _res, next) => {
+    if (/^\/(auth|me|admin)(\/|$)|^\/business\/me$/.test(req.path)) return next();
+    const s = await settings(deps);
+    if (s.maintenance) throw new ApiError(503, 'MAINTENANCE', s.maintenanceMessage || 'WashOut is being updated. Please try again soon.');
+    next();
+  });
   app.use('/v1', authRoutes(deps, auth), vehicleRoutes(deps), providerRoutes(deps), bookingRoutes(deps), notificationRoutes(deps),
-    businessBookingRoutes(deps), businessRoutes(deps), adminRoutes(deps));
+    businessBookingRoutes(deps), businessRoutes(deps), adminRoutes(deps), adminOpsRoutes(deps), adminSystemRoutes(deps));
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Not found.')));
 
   const onError: ErrorRequestHandler = (err, req, res, _next) => {
@@ -55,6 +66,9 @@ export function createApp(deps: Deps) {
     } else {
       const id = randomUUID();
       console.error(`[${id}] ${req.method} ${req.path}`, err);
+      const what = `${req.method} ${req.path.replace(/[\da-f]{8}-[\da-f-]{27}/gi, ':id')} (${err?.code ?? err?.name ?? 'error'}, ${id})`;
+      const saved = recordError(deps.pool, 'api', what).catch(() => {});
+      deps.background?.(saved);
       res.status(500).json({ error: { code: 'SERVER_ERROR', message: 'Something went wrong. Please try again.', id } });
     }
   };

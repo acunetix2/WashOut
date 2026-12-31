@@ -23,6 +23,14 @@ export function mobileSasaSms(o: MobileSasaOptions): SmsSender {
   };
 }
 
+/** What is left to send with, as Mobile Sasa reports it. */
+export const mobileSasaBalance = (token: string) => async () => {
+  const res = await fetch('https://api.mobilesasa.com/v1/get-balance', { headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+  const body = await res.json().catch(() => null) as { balance?: unknown } | null;
+  if (!res.ok || !['string', 'number'].includes(typeof body?.balance)) throw new Error(`Mobile Sasa did not give a balance (HTTP ${res.status})`);
+  return String(body!.balance);
+};
+
 /** Callers hide the reason from customers, so it is logged here, without the number or the text. */
 export const logFailures = (send: SmsSender): SmsSender => async (phone, text) => {
   try { await send(phone, text); } catch (e) {

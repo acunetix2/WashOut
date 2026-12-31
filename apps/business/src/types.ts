@@ -1,4 +1,4 @@
-export interface Me { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean; hasPassword: boolean }
+export interface Me { id: string; phone: string | null; email: string | null; fullName: string | null; suggestedName: string | null; admin: boolean; adminCan: AdminAbility[]; hasPassword: boolean }
 export type Role = 'owner' | 'manager' | 'front_desk' | 'supervisor' | 'wash_bay';
 export type Ability = 'setup' | 'submit' | 'team' | 'reports' | 'desk' | 'assign' | 'work';
 export type BusinessStatus = 'draft' | 'submitted' | 'info_requested' | 'approved' | 'rejected' | 'suspended' | 'closed';
@@ -18,7 +18,7 @@ export interface Business {
 }
 export type Decision = 'approved' | 'info_requested' | 'rejected' | 'suspended';
 export interface AdminList { items: { id: string; name: string; contactName: string; phone: string; area: string | null; submittedAt: string | null; createdAt: string }[]; counts: Partial<Record<BusinessStatus, number>> }
-export interface AdminBusiness extends Omit<Business, 'role' | 'can'> { submittedAt: string | null; createdAt: string; owner: { name: string | null; phone: string | null } | null; history: { action: string; reason: string | null; at: string; by: string | null }[] }
+export interface AdminBusiness extends Omit<Business, 'role' | 'can'> { submittedAt: string | null; createdAt: string; owner: { name: string | null; phone: string | null } | null; history: { action: string; reason: string | null; at: string; by: string | null }[]; totals: { bookings: number; finished: number; cancelled: number; team: number } }
 export interface Mine { businesses: { id: string; name: string; status: BusinessStatus; role: Role }[]; invites: { id: string; role: Role; name: string }[] }
 export type Status = 'pending_confirmation' | 'confirmed' | 'vehicle_received' | 'waiting' | 'washing' | 'quality_inspection' | 'completed' | 'ready_for_collection' | 'collected' | 'cancelled';
 export interface Booking {
@@ -36,3 +36,31 @@ export interface Report {
   averageWashMinutes: number | null; customers: number; returning: number;
   days: { date: string; completed: number; valueKes: number }[]; services: { name: string; count: number; valueKes: number }[];
 }
+
+// WashOut admin
+export type PlatformRole = 'admin' | 'finance' | 'support';
+export type AdminAbility = 'overview' | 'businesses' | 'review' | 'customers' | 'suspend' | 'bookings' | 'cancel' | 'controls' | 'status' | 'team' | 'audit';
+export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }
+export interface AdminNote { id: string; body: string; at: string; by: string | null }
+export interface AdminOverview {
+  waiting: number; waitingSince: string | null; approved: number; customers: number; newCustomers: number; bookings: number; cancelled: number; walkIns: number; onSite: number;
+  unconfirmed: number; missed: number; errors: number; days: { date: string; bookings: number }[];
+}
+export interface AdminCustomerRow { id: string; name: string | null; phone: string | null; email: string | null; status: 'active' | 'suspended'; createdAt: string; bookings: number }
+export interface AdminCustomer extends Omit<AdminCustomerRow, 'bookings'> {
+  platformRole: PlatformRole | null; vehicles: { id: string; registration: string; make: string; model: string; categoryName: string; removed: boolean }[]; recent: AdminBookingRow[];
+  totals: { bookings: number; finished: number; cancelled: number; upcoming: number }; businesses: { id: string; name: string; role: Role }[]; history: { action: string; reason: string | null; at: string; by: string | null }[];
+}
+export interface AdminBookingRow {
+  id: string; reference: string; source: 'app' | 'walk_in'; status: Status; startsAt: string; endsAt: string; createdAt: string; totalKes: number; registration: string; vehicleLabel: string; cancelReason: string | null;
+  businessId: string; businessName: string; businessPhone: string | null; locationName: string; area: string; bayName: string; customerId: string | null; customerName: string | null; customerPhone: string | null;
+}
+export interface AdminBooking extends AdminBookingRow { canCancel: boolean; services: { name: string; priceKes: number; durationMinutes: number }[]; events: { type: string; status: Status; at: string; role: string | null; by: string | null; reason: string | null }[] }
+export interface Settings { bookingsOpen: boolean; registrationsOpen: boolean; maintenance: boolean; maintenanceMessage: string; maxOpenBookings: number | null; supportPhone: string | null }
+export interface AdminControls { settings: Settings; defaultSupportPhone: string | null; vehicleTypes: { id: string; name: string; active: boolean; vehicles: number }[] }
+export interface AdminStatus {
+  checkedAt: string; startedAt: string; errors: { id: string; service: string; message: string; at: string }[];
+  services: { id: string; state: 'ok' | 'problem' | 'unknown' | 'off'; detail: string | null; lastOkAt: string | null; lastErrorAt: string | null; lastError: string | null; errors: number }[];
+}
+export interface AdminMember { id: string; name: string | null; phone: string | null; role: PlatformRole }
+export interface AdminAudit { id: string; action: string; targetType: string; targetId: string | null; target: string | null; reason: string | null; details: unknown; at: string; by: string | null; system: boolean }

@@ -44,9 +44,10 @@ to turn on the map view once there is a map provider.
 npm run test:api
 cd apps/customer && flutter test
 npm run business:screens   # from this folder
+npm run admin:screens
 ```
 
-The last one walks the business portal in a real browser (Edge) on a throwaway database and saves pictures in `screenshots/business/`. It books times later the same day, so it stops with a message if run very late in the evening.
+The last two walk the car wash portal and the WashOut team's pages in a real browser (Edge), each on a throwaway database, and save pictures in `screenshots/business/` and `screenshots/admin/`. They can run at the same time. The first one books times later the same day, so it stops with a message if run very late in the evening.
 
 ## Rules set per car wash
 
@@ -89,6 +90,23 @@ npm run review -w api -- "Business name" approved
 npm run review -w api -- "Business name" info_requested "What to change"
 npm run review -w api -- --live                            # the same, on the live site
 ```
+
+### Admin pages
+
+`/admin` has an overview, businesses, bookings, customers, controls, system status, the WashOut team and the audit log. An admin adds other people under WashOut team.
+
+| WashOut role | Can do |
+| --- | --- |
+| Admin | Everything, including approvals, controls and the team |
+| Finance | See businesses, bookings and the audit log |
+| Support | Help customers, cancel bookings, suspend accounts, see system status |
+
+`api/src/lib/adminAccess.ts` holds this list and the API checks it on every call. Suspending, cancelling and changing controls need a reason or are logged with the old and new value.
+
+- Controls (`api/src/lib/settings.ts`) are kept in the `settings` table and read again every 15 seconds. Maintenance mode closes everything except sign-in, accounts and `/admin`.
+- System status (`api/src/lib/health.ts`) shows the last real SMS, email and photo call, not a test message. Failed requests are recorded without personal details.
+
+### Car wash roles
 
 | Role | Can do |
 | --- | --- |

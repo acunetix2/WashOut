@@ -49,10 +49,10 @@ abstract final class Sizes {
 }
 
 abstract final class FontSizes {
-  static const double display = 28;
-  static const double title = 20;
-  static const double body = 16;
-  static const double label = 14;
+  static const double display = 26;
+  static const double title = 18;
+  static const double body = 15;
+  static const double label = 13;
   static const double caption = 12;
 }
 

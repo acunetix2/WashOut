@@ -1,6 +1,6 @@
 import { CalendarBlank, CaretUpDown, ChartBar, Drop, DotsThree, Garage, ListChecks, MapPin, ShieldCheck, Storefront, UserCircle, UsersThree, WifiSlash, type Icon } from '@phosphor-icons/react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { StrictMode, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { StrictMode, Suspense, lazy, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
 import '../../../packages/web-ui/src/tokens.css';
@@ -9,7 +9,6 @@ import { ApiError, get } from './api.ts';
 import { BusinessContext, useMine } from './business.tsx';
 import { SessionProvider, useSession } from './session.tsx';
 import { Account } from './screens/account.tsx';
-import { Admin } from './screens/admin.tsx';
 import { CreateAccount, FinishAccount, Recover, SignIn } from './screens/auth.tsx';
 import { LegalLinks, Privacy, Terms } from './screens/legal.tsx';
 import { Details, Locations, Reports, Services, Team } from './screens/manage.tsx';
@@ -18,6 +17,8 @@ import { Bookings, Today } from './screens/work.tsx';
 import type { Ability, Business } from './types.ts';
 import { Button, Dialog, Empty, Load, Loader, Logo, ToastProvider } from './ui.tsx';
 
+// Only the WashOut team downloads the admin pages.
+const Admin = lazy(() => import('./screens/admin/index.tsx'));
 const remember = { get: (k: string) => { try { return localStorage.getItem(`washout.${k}`); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(`washout.${k}`, v); } catch { /* private mode */ } } };
 const useOnline = () => useSyncExternalStore((f) => { addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, () => navigator.onLine);
 
@@ -52,7 +53,7 @@ function Shell() {
   const items = b ? NAV.filter((i) => b.can.includes(i.can) && (i.to === '/setup' ? !running : i.open ? running : true)) : [];
   const starting = path === '/start' || (mine.data && !id), phoneItems = items.length > 5 ? items.slice(0, 4) : items;
   const allow = (to: string, el: ReactNode) => (items.some((i) => i.to === to) ? el : <Navigate to={running ? '/today' : '/setup'} replace />);
-  // WashOut's own team has no car wash to open, so they start at the reviews.
+  // WashOut's own team has no car wash to open, so they start at the admin pages.
   if (me?.admin && !['/start', '/account'].includes(path) && mine.data && !mine.data.businesses.length && !mine.data.invites.length) return <Navigate to="/admin" replace />;
   const switcher = (
     <div className="switchers">
@@ -97,7 +98,7 @@ function App() {
     return <Routes><Route path="/sign-in" element={<SignIn />} /><Route path="/create-account" element={<CreateAccount />} /><Route path="/recover" element={<Recover />} /><Route path="*" element={<Navigate to="/sign-in" replace state={{ from: at.pathname + at.search }} />} /></Routes>;
   }
   if (!me?.fullName || !me.phone) return <FinishAccount />;
-  if (me.admin && /^\/admin(\/|$)/.test(at.pathname)) return <Admin />;
+  if (me.admin && /^\/admin(\/|$)/.test(at.pathname)) return <Suspense fallback={<div className="splash"><Loader label="Opening admin" /></div>}><Admin /></Suspense>;
   const from = (at.state as { from?: string } | null)?.from;
   return at.pathname === '/sign-in' && from ? <Navigate to={from} replace /> : <Shell />;
 }

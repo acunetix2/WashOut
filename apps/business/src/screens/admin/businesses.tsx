@@ -1,54 +1,29 @@
-import { ArrowLeft, ClipboardText, MapPin, NavigationArrow, SignOut, Storefront, UserCircle } from '@phosphor-icons/react';
+import { ArrowLeft, ClipboardText, MapPin, NavigationArrow } from '@phosphor-icons/react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, NavLink, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router';
-import { api, get } from '../api.ts';
-import { useCategories, useMine } from '../business.tsx';
-import { BUSINESS_STATUS, DAYS, WEEK, dayShort, duration, kes, phone, plural, time } from '../format.ts';
-import { useSession } from '../session.tsx';
-import type { AdminBusiness, AdminList, BusinessStatus, Decision, Location } from '../types.ts';
-import { Button, Dialog, Empty, Load, Logo, Note, Problem, Tabs, TextArea, useSave, useToast } from '../ui.tsx';
-import { Account } from './account.tsx';
-import { LegalLinks } from './legal.tsx';
+import { Link, useParams } from 'react-router';
+import { api, get } from '../../api.ts';
+import { useCategories } from '../../business.tsx';
+import { BUSINESS_STATUS, DAYS, WEEK, duration, kes, phone, plural } from '../../format.ts';
+import type { AdminBusiness, AdminList, BusinessStatus, Decision, Location } from '../../types.ts';
+import { Button, Dialog, Empty, Load, Note, Problem, Tabs, TextArea, useSave, useToast } from '../../ui.tsx';
+import { Notes, Search, initial, useCan, useFilters, when } from './parts.tsx';
 
 const LISTS: [BusinessStatus, string][] = [['submitted', 'Waiting'], ['info_requested', 'Needs information'], ['approved', 'Approved'], ['suspended', 'Suspended'], ['rejected', 'Not approved'], ['draft', 'Not sent yet'], ['closed', 'Closed']];
 const State = ({ status }: { status: BusinessStatus }) => <span className={`chip ${BUSINESS_STATUS[status][0]}`}>{BUSINESS_STATUS[status][1]}</span>;
-const when = (at: string) => `${dayShort(at)}, ${time(at)}`;
 
-/** Pages for the WashOut team. The API checks the admin role on every call; this only decides what to draw. */
-export function Admin() {
-  const { signOut, me } = useSession(), out = useSave(), mine = useMine(), path = useLocation().pathname;
-  const links = <><NavLink to="/admin" end={path === '/admin/account'}><ClipboardText size={24} weight="fill" aria-hidden /><span>Review businesses</span></NavLink><Link to={mine.data?.businesses.length ? '/' : '/start'}><Storefront size={24} aria-hidden /><span>Business portal</span></Link><NavLink to="/admin/account"><UserCircle size={24} aria-hidden /><span>Your account</span></NavLink></>;
-  return (
-    <div className="shell">
-      <a className="skip" href="#main">Skip to content</a>
-      <aside><Link to="/admin" className="home"><Logo light suffix="Admin" /></Link><nav aria-label="Main">{links}</nav></aside>
-      <main id="main" tabIndex={-1}>
-        <div className="phone-top"><Logo suffix="Admin" /></div>
-        <div className="content"><div className="enter" key={path}><Routes>
-          <Route path="/admin" element={<List />} /><Route path="/admin/businesses/:id" element={<Review />} /><Route path="/admin/account" element={<Account />} /><Route path="*" element={<Navigate to="/admin" replace />} />
-        </Routes></div>
-          <p className="signed">Signed in as {me?.fullName}. <button type="button" className="link" disabled={out.busy} onClick={() => out.run(signOut)}><SignOut size={16} aria-hidden /> Sign out</button></p><Problem>{out.error?.message}</Problem>
-          <LegalLinks />
-        </div>
-      </main>
-      <nav className="bottom" aria-label="Main">{links}</nav>
-    </div>
-  );
-}
-
-function List() {
-  const [params, set] = useSearchParams(), asked = params.get('show'), status = LISTS.find(([s]) => s === asked)?.[0] ?? 'submitted';
-  const q = useQuery({ queryKey: ['admin', 'list', status], placeholderData: keepPreviousData, refetchInterval: 30_000, queryFn: () => get<AdminList>(`/admin/businesses?status=${status}`) });
+export function BusinessList() {
+  const f = useFilters(), asked = f.value('show'), find = f.value('q'), status = LISTS.find(([s]) => s === asked)?.[0] ?? 'submitted';
+  const q = useQuery({ queryKey: ['admin', 'list', status, find], placeholderData: keepPreviousData, refetchInterval: 30_000, queryFn: () => get<AdminList>(`/admin/businesses?${new URLSearchParams({ status, q: find })}`) });
   return (
     <>
       <header className="page"><div><h1>Businesses</h1><p>Customers only see a business after you approve it</p></div></header>
-      <div className="tools"><Tabs label="Status" value={status} onChange={(s) => set({ show: s }, { replace: true })} options={LISTS.map(([s, l]) => [s, q.data?.counts[s] ? `${l} ${q.data.counts[s]}` : l])} /></div>
+      <div className="tools"><Tabs label="Status" value={status} onChange={(s) => f.change({ show: s })} options={LISTS.map(([s, l]) => [s, q.data?.counts[s] ? `${l} ${q.data.counts[s]}` : l])} /><Search label="Name or phone" value={find} onText={(v) => f.change({ q: v })} /></div>
       <Load q={q}>{({ items, counts }) => items.length ? <div className={q.isPlaceholderData ? 'stale' : ''}>
-        <ul className="list people">{items.map((b) => <li key={b.id}><Link to={`/admin/businesses/${b.id}`}><span className="avatar" aria-hidden>{(b.name.match(/[\p{L}\d]/u)?.[0] ?? '#').toUpperCase()}</span>
+        <ul className="list people">{items.map((b) => <li key={b.id}><Link to={`/admin/businesses/${b.id}`}><span className="avatar" aria-hidden>{initial(b.name)}</span>
           <span className="v"><b>{b.name}</b><small>{[b.area, b.contactName, phone(b.phone)].filter(Boolean).join(' · ')}</small></span><small>{b.submittedAt ? `Sent ${when(b.submittedAt)}` : `Started ${when(b.createdAt)}`}</small></Link></li>)}</ul>
-        {(counts[status] ?? 0) > items.length && <p className="muted gap">Showing the first {items.length} of {counts[status]}.</p>}
-      </div> : <Empty icon={ClipboardText} title={status === 'submitted' ? 'Nothing to review' : 'None here'}>{status === 'submitted' ? 'New businesses show up here when they send their details.' : 'Choose another list above.'}</Empty>}</Load>
+        {!find && (counts[status] ?? 0) > items.length && <p className="muted gap">Showing the first {items.length} of {counts[status]}.</p>}
+      </div> : <Empty icon={ClipboardText} title={find ? 'Nothing matches' : status === 'submitted' ? 'Nothing to review' : 'None here'}>{find ? 'Search looks in the chosen list only. Try another list above.' : status === 'submitted' ? 'New businesses show up here when they send their details.' : 'Choose another list above.'}</Empty>}</Load>
     </>
   );
 }
@@ -62,22 +37,23 @@ const DECISIONS: Record<Decision, { title: string; button: string; done: string;
 const STEP = { location: 'a location', hours: 'opening hours', bays: 'a wash bay', photo: 'a photo', services: 'a service with a price' };
 const EVENT: Record<string, string> = { created: 'Registered', submitted: 'Sent for review', approved: 'Approved', info_requested: 'Asked for more information', rejected: 'Not approved', suspended: 'Suspended', closed: 'Closed by its owner' };
 
-function Review() {
+export function Review() {
   const id = useParams().id!, key = ['admin', 'business', id], q = useQuery({ queryKey: key, queryFn: () => get<AdminBusiness>(`/admin/businesses/${id}`) });
-  const cache = useQueryClient(), save = useSave(), toast = useToast(), [choice, setChoice] = useState<Decision | null>(null), [note, setNote] = useState('');
+  const cache = useQueryClient(), save = useSave(), toast = useToast(), can = useCan(), [choice, setChoice] = useState<Decision | null>(null), [note, setNote] = useState('');
   const open = (d: Decision) => { setNote(''); save.setError(null); setChoice(d); };
   const decide = (d: Decision) => save.run(async () => {
     const b = await api<AdminBusiness & { smsSent: boolean }>('POST', `/admin/businesses/${id}/review`, { decision: d, note: d === 'approved' ? null : note });
-    cache.setQueryData(key, b); cache.invalidateQueries({ queryKey: ['admin', 'list'] }); setChoice(null);
+    cache.setQueryData(key, b); for (const k of ['list', 'overview']) cache.invalidateQueries({ queryKey: ['admin', k] }); setChoice(null);
     toast(b.smsSent ? DECISIONS[d].done : `${DECISIONS[d].done}, but the SMS didn't send. Call them on ${phone(b.phone)}.`);
   });
   return (
     <>
-      <Link to={`/admin${q.data ? `?show=${q.data.status}` : ''}`} className="up"><ArrowLeft size={20} weight="bold" aria-hidden /> Businesses</Link>
+      <Link to={`/admin/businesses${q.data ? `?show=${q.data.status}` : ''}`} className="up"><ArrowLeft size={20} weight="bold" aria-hidden /> Businesses</Link>
       <Load q={q}>{(b) => <>
         <header className="page"><div><h1>{b.name}</h1><p>{b.submittedAt ? `Sent for review ${when(b.submittedAt)}` : 'Not sent for review yet'}</p></div><State status={b.status} /></header>
         {b.reviewNote && b.status !== 'approved' && <Note tone="warn"><b>What we told them</b><br />{b.reviewNote}</Note>}
         {b.missing.length > 0 && !['draft', 'closed'].includes(b.status) && <Note tone="warn"><b>Something is missing</b><br />This business no longer has {b.missing.map((m) => STEP[m]).join(', ')}.</Note>}
+        {b.totals.bookings > 0 && <div className="tiles four">{([['Bookings', b.totals.bookings], ['Finished', b.totals.finished], ['Cancelled', b.totals.cancelled], ['People in the team', b.totals.team]] as const).map(([l, v]) => <div key={l} className="card tile"><p>{l}</p><strong>{v}</strong></div>)}</div>}
         <div className="two">
           <section className="card pad"><h2>Details</h2><dl className="facts">
             <dt>Contact</dt><dd>{b.contactName || 'Removed'}</dd><dt>Phone</dt><dd>{b.phone ? <a href={`tel:${b.phone}`}>{phone(b.phone)}</a> : 'Removed'}</dd>
@@ -86,10 +62,11 @@ function Review() {
           <Services b={b} />
         </div>
         {b.locations.map((l) => <Place key={l.id} l={l} />)}
+        <Notes path={`/admin/businesses/${id}`} />
         <section className="card pad after"><h2>History</h2>{b.history.length ? <ul className="events">{b.history.map((h, i) => <li key={i}><div><b>{EVENT[h.action] ?? h.action}</b>{h.reason && <p>{h.reason}</p>}<small>{h.by ?? 'WashOut team'}</small></div><time dateTime={h.at}>{when(h.at)}</time></li>)}</ul> : <p>Nothing recorded yet.</p>}</section>
-        {b.status === 'submitted' && <div className="decide"><Button disabled={b.missing.length > 0} onClick={() => open('approved')}>Approve</Button><Button kind="outline" onClick={() => open('info_requested')}>Ask for more information</Button><Button kind="text" className="red" onClick={() => open('rejected')}>Don't approve</Button></div>}
-        {b.status === 'approved' && <div className="decide"><Button kind="outline" className="red" onClick={() => open('suspended')}>Suspend</Button></div>}
-        {b.status === 'suspended' && <div className="decide"><Button onClick={() => open('approved')}>End suspension</Button></div>}
+        {can('review') && b.status === 'submitted' && <div className="decide"><Button disabled={b.missing.length > 0} onClick={() => open('approved')}>Approve</Button><Button kind="outline" onClick={() => open('info_requested')}>Ask for more information</Button><Button kind="text" className="red" onClick={() => open('rejected')}>Don't approve</Button></div>}
+        {can('review') && b.status === 'approved' && <div className="decide"><Button kind="outline" className="red" onClick={() => open('suspended')}>Suspend</Button></div>}
+        {can('review') && b.status === 'suspended' && <div className="decide"><Button onClick={() => open('approved')}>End suspension</Button></div>}
         {choice && <Dialog title={DECISIONS[choice].title} sub={b.name} onClose={() => setChoice(null)} footer={<><Problem>{save.message}</Problem>
           <Button wide kind={choice === 'suspended' || choice === 'rejected' ? 'danger' : 'primary'} busy={save.busy} disabled={choice !== 'approved' && note.trim().length < 3} onClick={() => decide(choice)}>{DECISIONS[choice].button}</Button></>}>
           <p>{DECISIONS[choice].explain}</p>

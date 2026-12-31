@@ -7,6 +7,7 @@ import { inTransaction } from '../lib/context.ts';
 import { ApiError, notFound } from '../lib/errors.ts';
 import { phoneSchema } from '../lib/phone.ts';
 import { rateLimit } from '../lib/rateLimit.ts';
+import { settings } from '../lib/settings.ts';
 import { nairobiDate } from '../lib/time.ts';
 import { requirePhone, requireUser, userOf } from './auth.ts';
 import { HOLDS_BAY } from './availability.ts';
@@ -86,6 +87,7 @@ export function businessRoutes(deps: Deps) {
 
   r.post('/business', auth, requirePhone, async (req, res) => {
     const b = details.parse(req.body), u = userOf(req);
+    if (!(await settings(deps)).registrationsOpen) throw new ApiError(409, 'REGISTRATIONS_PAUSED', 'New business registrations are paused for now. Please try again later.');
     await rateLimit(deps, `business:${u.id}`, 5, 86_400);
     const made = await inTransaction(deps.pool, async (db) => {
       const { rows } = await db.query(

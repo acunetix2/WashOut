@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { type Mail, render } from './emailTemplate.ts';
+import { supportPhone } from './settings.ts';
 import type { Storage } from './storage.ts';
 
 export type SmsSender = (phone: string, text: string) => Promise<void>;
@@ -9,6 +10,8 @@ export interface Deps {
   sms: SmsSender;
   email: EmailSender;
   storage: Storage;
+  /** Pictures are in a folder on this computer, so the API serves them itself. */
+  localPhotos?: boolean;
   /** Google client IDs whose sign-ins are accepted. Off when missing. Tests replace the check. */
   google?: { clientIds: string[]; verifyIdToken?: (token: string) => Promise<boolean> };
   now: () => Date;
@@ -26,12 +29,15 @@ export interface Deps {
   betterAuthApiKey?: string;
   /** Keeps a serverless host running until work left after the reply is done. */
   background?: (work: Promise<unknown>) => void;
+  /** For the system status page. */
+  smsBalance?: () => Promise<string>;
+  checkPhotos?: () => Promise<void>;
   /** Tests: no error output for expected failures. */
   quiet?: boolean;
 }
 /** Sends one of the emails in emailTemplate.ts. */
-export function sendMail(deps: Pick<Deps, 'email' | 'supportPhone' | 'now'>, to: string, mail: Mail) {
-  const { subject, text, html } = render(mail, { to, supportPhone: deps.supportPhone, year: deps.now().getFullYear() });
+export async function sendMail(deps: Pick<Deps, 'email' | 'supportPhone' | 'now' | 'pool'>, to: string, mail: Mail) {
+  const { subject, text, html } = render(mail, { to, supportPhone: (await supportPhone(deps)) ?? undefined, year: deps.now().getFullYear() });
   return deps.email(to, subject, text, html);
 }
 export type Db = Pool | PoolClient;

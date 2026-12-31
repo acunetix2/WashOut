@@ -5,6 +5,7 @@ import type { Db, Deps } from '../lib/context.ts';
 import { inTransaction } from '../lib/context.ts';
 import { ApiError, notFound } from '../lib/errors.ts';
 import { rateLimit } from '../lib/rateLimit.ts';
+import { settings } from '../lib/settings.ts';
 import { MINUTE, formatNairobi, nairobiDate } from '../lib/time.ts';
 import { requirePhone, requireUser, userOf } from './auth.ts';
 import { daySlots, findFreeBay } from './availability.ts';
@@ -85,7 +86,7 @@ export function bookingRoutes(deps: Deps) {
       expectedTotalKes: z.number().int().nonnegative(), requestKey: z.uuid(),
     }).parse(req.body);
     await rateLimit(deps, `book:${userId}`, 20, 600);
-    const now = deps.now();
+    const now = deps.now(), rules = await settings(deps);
     const serviceIds = [...new Set(input.serviceIds)];
     let created = true;
     let sms: PendingSms | null = null;
@@ -97,6 +98,11 @@ export function bookingRoutes(deps: Deps) {
       if (!loc) throw notFound('Car wash');
       const repeat = (await db.query('SELECT id FROM bookings WHERE customer_id = $1 AND request_key = $2', [userId, input.requestKey])).rows[0];
       if (repeat) { created = false; return repeat.id as string; }
+      if (!rules.bookingsOpen) throw new ApiError(409, 'BOOKINGS_PAUSED', 'New bookings are paused for a short time. Please try again later.');
+      if (rules.maxOpenBookings) {
+        const open = (await db.query(`SELECT count(*)::int AS n FROM bookings WHERE customer_id = $1 AND status IN ('pending_confirmation','confirmed') AND ends_at > $2`, [userId, now])).rows[0].n;
+        if (open >= rules.maxOpenBookings) throw new ApiError(409, 'TOO_MANY_BOOKINGS', `You can have ${rules.maxOpenBookings} upcoming booking${rules.maxOpenBookings > 1 ? 's' : ''} at a time. Cancel or finish one first.`);
+      }
       const vehicle = (await db.query('SELECT * FROM vehicles WHERE id = $1 AND customer_id = $2 AND archived_at IS NULL FOR SHARE', [input.vehicleId, userId])).rows[0];
       if (!vehicle) throw notFound('Vehicle');
       const services = (await db.query(

@@ -31,7 +31,7 @@ const SELECT = `
     CASE WHEN me.role <> 'wash_bay' THEN coalesce(cp.full_name, k.walk_in_name) END AS "customerName",
     CASE WHEN me.role <> 'wash_bay' THEN coalesce(cu.phone, k.walk_in_phone) END AS "customerPhone",
     (SELECT json_agg(json_build_object('serviceId', s.service_id, 'name', s.name, 'priceKes', s.price_kes, 'durationMinutes', s.duration_minutes) ORDER BY s.name) FROM booking_services s WHERE s.booking_id = k.id) AS services,
-    (SELECT json_agg(json_build_object('type', e.type, 'status', e.to_status, 'at', e.created_at, 'by', CASE WHEN e.actor_role = 'customer' THEN 'Customer' ELSE coalesce(ep.full_name, nullif(eu.name,''), 'Staff member') END) ORDER BY e.id)
+    (SELECT json_agg(json_build_object('type', e.type, 'status', e.to_status, 'at', e.created_at, 'by', CASE WHEN e.actor_role = 'customer' THEN 'Customer' WHEN e.actor_role = 'washout' THEN 'WashOut' ELSE coalesce(ep.full_name, nullif(eu.name,''), 'Staff member') END) ORDER BY e.id)
       FROM booking_events e LEFT JOIN users eu ON eu.id = e.actor_user_id LEFT JOIN customer_profiles ep ON ep.user_id = e.actor_user_id WHERE e.booking_id = k.id) AS events
   FROM bookings k JOIN business_locations l ON l.id = k.location_id JOIN wash_bays w ON w.id = k.bay_id JOIN vehicle_categories c ON c.id = k.category_id
   JOIN business_staff me ON me.business_id = l.business_id AND me.user_id = $1 AND me.status = 'active'

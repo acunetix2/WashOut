@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { consoleEmail, resendEmail } from './lib/email.ts';
-import { consoleSms, logFailures, mobileSasaSms } from './lib/sms.ts';
+import { consoleSms, logFailures, mobileSasaBalance, mobileSasaSms } from './lib/sms.ts';
 import { localStorage, r2Storage, type R2Options } from './lib/storage.ts';
 
 const env = z.object({
@@ -47,5 +47,11 @@ if (r2Set && r2Set < 5) throw new Error('Set all five R2_ values, or none');
 export const config = env;
 export const sms = smsSender();
 export const email = emailSender();
+export const smsBalance = env.SMS_PROVIDER === 'mobilesasa' ? mobileSasaBalance(env.MOBILESASA_API_TOKEN!) : undefined;
 /** Pictures go to Cloudflare R2 when it is set up, otherwise to a folder on this computer. */
+/** Loads a picture every email uses, the way a customer's phone would. */
+export const checkPhotos = r2Set ? async () => {
+  const res = await fetch(`${r2.publicUrl!.replace(/\/$/, '')}/brand/email-logo.png`, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`Photos answered with HTTP ${res.status}`);
+} : undefined;
 export const storage = r2Set ? r2Storage(r2 as R2Options) : localStorage;
