@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../config.dart';
@@ -73,6 +74,7 @@ class Api {
   Future<dynamic> get(String path, {Map<String, String>? query, bool auth = true}) => _call('GET', path, query: query, auth: auth);
   Future<dynamic> post(String path, [Object? body, bool auth = true]) => _call('POST', path, body: body ?? {}, auth: auth);
   Future<dynamic> put(String path, Object body) => _call('PUT', path, body: body);
+  Future<dynamic> putPicture(String path, Uint8List png) => _call('PUT', path, body: png);
   Future<dynamic> delete(String path) => _call('DELETE', path);
 
   Future<dynamic> _call(String method, String path, {Object? body, Map<String, String>? query, bool auth = true}) async {
@@ -108,13 +110,16 @@ class Api {
     final req = http.Request(method, Uri.parse('$base$path').replace(queryParameters: query));
     req.headers['accept'] = 'application/json';
     if (token != null) req.headers['authorization'] = 'Bearer $token';
-    if (body != null) {
+    if (body is Uint8List) {
+      req.headers['content-type'] = 'image/png';
+      req.bodyBytes = body;
+    } else if (body != null) {
       req.headers['content-type'] = 'application/json';
       req.body = jsonEncode(body);
     }
     final http.Response res;
     try {
-      res = await http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 15)));
+      res = await http.Response.fromStream(await _http.send(req).timeout(Duration(seconds: body is Uint8List ? 60 : 15)));
     } on Exception catch (e) {
       // A reused connection may have been closed by the server. Reading again is safe; writes are left to the customer.
       if (retry && method == 'GET' && e is! TimeoutException) return _send(method, path, query: query, token: token, retry: false);

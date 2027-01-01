@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,6 +11,7 @@ import 'package:washout/data/app_state.dart';
 import 'package:washout/data/format.dart';
 import 'package:washout/data/google.dart';
 import 'package:washout/data/models.dart';
+import 'package:washout/data/picture.dart';
 import 'package:washout/data/unlock.dart';
 import 'package:washout/data/wallet.dart';
 import 'package:washout/main.dart';
@@ -16,7 +19,9 @@ import 'package:washout/screens/auth.dart';
 import 'package:washout/screens/bookings.dart';
 import 'package:washout/screens/card.dart';
 import 'package:washout/screens/contact.dart';
+import 'package:washout/screens/delete_account.dart';
 import 'package:washout/screens/notifications.dart';
+import 'package:washout/screens/password.dart';
 import 'package:washout/screens/profile.dart';
 import 'package:washout/screens/provider_detail.dart';
 import 'package:washout/screens/recovery.dart';
@@ -27,6 +32,8 @@ import 'package:washout/theme/theme.dart';
 import 'package:washout/widgets/buttons.dart';
 import 'package:washout/widgets/common.dart';
 import 'package:washout/widgets/motion.dart';
+import 'package:washout/widgets/photos.dart';
+import 'package:washout/widgets/wallet_card.dart';
 
 class MemoryStore implements TokenStore {
   MemoryStore([this.token]);
@@ -81,7 +88,7 @@ final vehicle = {'id': 'v1', 'registration': 'KDL 123A', 'make': 'Toyota', 'mode
 typedef Handler = Object? Function(http.Request);
 http.Response reply(Object? body, [int status = 200]) => http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
 
-AppState stateWith(Map<String, Handler> routes, {String? token = 'refresh', MemoryStore? store, FakeUnlock? unlock, FakeGoogle? google, Wallet? wallet}) => AppState(wallet: wallet, unlock: unlock ?? FakeUnlock(), google: google, Api(
+AppState stateWith(Map<String, Handler> routes, {String? token = 'refresh', MemoryStore? store, FakeUnlock? unlock, FakeGoogle? google, Wallet? wallet, PickPicture? pick}) => AppState(wallet: wallet, pickPicture: pick ?? ({required camera}) async => null, unlock: unlock ?? FakeUnlock(), google: google, Api(
       base: 'http://test', store: store ?? MemoryStore(token),
       client: MockClient((r) async {
         final h = routes['${r.method} ${r.url.path}'];
@@ -510,6 +517,112 @@ void main() {
     items = [note('n9', 'wash', 'Ready for collection', Duration.zero)];
     phone(t, const Size(320, 640)); await t.pumpWidget(const SizedBox()); await t.pumpWidget(host(s, const NotificationsScreen(), scale: 2)); await t.pumpAndSettle();
     expect(t.takeException(), null);
+  });
+  final me = {'phone': '+254712345678', 'email': 'asha@example.com', 'fullName': 'Asha', 'hasPassword': true, 'photoUrl': null};
+  testWidgets('profile picture: added, a refusal is shown, then removed', (t) async {
+    phone(t);
+    final sent = <String>[], png = Uint8List.fromList([137, 80, 78, 71]);
+    var fail = true;
+    final s = stateWith({
+      'GET /v1/me': (_) => me,
+      'PUT /v1/me/photo': (r) {
+        sent.add('${r.headers['content-type']} ${r.bodyBytes.length}');
+        return fail ? reply({'error': {'code': 'RATE', 'message': 'Try again later.'}}, 429) : {...me, 'photoUrl': 'https://media.test/people/a.png'};
+      },
+      'DELETE /v1/me/photo': (_) { sent.add('removed'); return me; },
+    }, pick: ({required camera}) async => camera ? null : png);
+    Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pumpAndSettle(); await t.tap(f); await t.pumpAndSettle(); }
+    await t.pumpWidget(host(s, const Scaffold(body: ProfileScreen()))); await s.start(); await t.pumpAndSettle();
+    await tap(find.byType(ProfilePicture)); expect(find.text('Remove picture'), findsNothing);
+    await tap(find.text('Take a photo')); expect(sent, isEmpty, reason: 'changing your mind sends nothing');
+    await tap(find.byType(ProfilePicture)); await tap(find.text('Choose a photo'));
+    expect(sent, ['image/png 4']); expect(find.text('Try again later.'), findsOneWidget); expect(s.me!.photoUrl, null);
+    fail = false;
+    await tap(find.byType(ProfilePicture)); await tap(find.text('Choose a photo')); expect(s.me!.photoUrl, isNotNull);
+    await tap(find.byType(ProfilePicture)); await tap(find.text('Remove picture')); expect((sent.last, s.me!.photoUrl), ('removed', null));
+  });
+  test('a chosen picture becomes a small square without its hidden details', () async {
+    final r = ui.PictureRecorder(); ui.Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 900, 600), Paint()..color = const Color(0xFF3366CC));
+    final wide = (await (await r.endRecording().toImage(900, 600)).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+    final out = await squarePicture(wide), back = (await (await ui.instantiateImageCodec(out)).getNextFrame()).image;
+    expect((back.width, back.height), (512, 512)); expect(out.sublist(1, 4), 'PNG'.codeUnits);
+    await expectLater(squarePicture(Uint8List.fromList([1, 2, 3])), throwsA(isA<Exception>()));
+  });
+  testWidgets('password: the current one is needed, and a wrong one is shown by its box', (t) async {
+    phone(t);
+    final sent = <Json>[];
+    final s = stateWith({'GET /v1/me': (_) => me, 'PUT /v1/me/password': (r) {
+      sent.add(jsonDecode(r.body) as Json);
+      return sent.length == 1 ? reply({'error': {'code': 'WRONG_PASSWORD', 'message': 'Your current password is wrong.'}}, 400) : me;
+    }});
+    await s.start();
+    await t.pumpWidget(host(s, Builder(builder: (c) => TextButton(onPressed: () => Navigator.push(c, screenRoute<void>(const PasswordScreen())), child: const Text('go'))))); await t.tap(find.text('go')); await t.pumpAndSettle();
+    await t.tap(find.text('Save password')); await t.pumpAndSettle(); expect(sent, isEmpty); expect(find.text('Enter your current password.'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'old one'); await t.enterText(find.byType(TextField).last, 'a better one');
+    await t.tap(find.text('Save password')); await t.pumpAndSettle(); expect(find.text('Your current password is wrong.'), findsOneWidget);
+    await t.tap(find.text('Save password')); await t.pumpAndSettle(); expect(sent.last, {'password': 'a better one', 'current': 'old one'}); expect(find.byType(PasswordScreen), findsNothing);
+  });
+  testWidgets('delete account: open bookings stop it; six digits alone do nothing; the button deletes and signs out', (t) async {
+    phone(t);
+    var busy = true; final codes = <Object?>[];
+    final s = stateWith({'GET /v1/me': (_) => me,
+      'POST /v1/me/delete/request': (_) => busy ? reply({'error': {'code': 'BOOKINGS_OPEN', 'message': 'You have 1 open booking.'}}, 409) : {'resendAfterSeconds': 60},
+      'POST /v1/me/delete': (r) { codes.add((jsonDecode(r.body) as Json)['code']); return http.Response('', 204); }});
+    Future<void> wait() async { for (var i = 0; i < 8; i++) { await t.pump(const Duration(milliseconds: 100)); } }
+    await t.pumpWidget(WashOutApp(state: s)); await wait(); await wait();
+    await t.tap(find.text('Profile')); await wait();
+    await t.scrollUntilVisible(find.text('Delete account'), 200, scrollable: find.descendant(of: find.byType(ProfileScreen), matching: find.byType(Scrollable)).first);
+    await t.ensureVisible(find.text('Delete account')); await wait(); await t.drag(find.byType(ProfileScreen), const Offset(0, -400)); await wait();
+    await t.tap(find.text('Delete account')); await wait();
+    await t.tap(find.text('Send me a code')); await wait(); expect(find.text('You have 1 open booking.'), findsOneWidget);
+    busy = false; await t.tap(find.text('Send me a code')); await wait();
+    await t.enterText(find.byType(TextField), '123456'); await wait(); expect(codes, isEmpty);
+    await t.tap(find.text('Delete account')); await wait(); await wait();
+    expect((codes.single, s.stage), ('123456', AuthStage.signedOut)); expect(find.byType(SignInScreen), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('signing out other devices asks first and says how many', (t) async {
+    phone(t);
+    var asked = 0;
+    final s = stateWith({'GET /v1/me': (_) => me, 'POST /v1/me/sign-out-others': (_) { asked++; return {'ended': 2}; }});
+    await t.pumpWidget(host(s, const Scaffold(body: ProfileScreen()))); await s.start(); await t.pumpAndSettle();
+    Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pumpAndSettle(); await t.tap(f); await t.pumpAndSettle(); }
+    await tap(find.text('Sign out other devices')); await tap(find.text('Cancel')); expect(asked, 0);
+    await tap(find.text('Sign out other devices')); await tap(find.text('Sign them out')); expect(find.text('2 devices were signed out.'), findsOneWidget);
+  });
+  testWidgets('car wash photos: swipe, open full screen, and come back to the same one', (t) async {
+    phone(t);
+    await t.pumpWidget(host(stateWith({}), const Scaffold(body: PhotoGallery(['/a.jpg', '/b.jpg', '/c.jpg'])))); await t.pumpAndSettle();
+    expect(find.text('1 / 3'), findsOneWidget);
+    await t.drag(find.byType(PageView), const Offset(-300, 0)); await t.pumpAndSettle(); expect(find.text('2 / 3'), findsOneWidget);
+    await t.tap(find.byType(PageView)); await t.pumpAndSettle(); expect(find.byType(PhotoViewer), findsOneWidget); expect(find.text('2 / 3'), findsOneWidget);
+    await t.drag(find.byType(PageView), const Offset(-300, 0)); await t.pumpAndSettle();
+    await t.tap(find.byIcon(I.close)); await t.pumpAndSettle();
+    expect(find.byType(PhotoViewer), findsNothing); expect(find.text('3 / 3'), findsOneWidget);
+    await t.pumpWidget(host(stateWith({}), const Scaffold(body: PhotoGallery([])))); await t.pumpAndSettle(); expect(t.takeException(), null);
+  });
+  testWidgets('wallet card says what is due, and a car wash that cannot be paid in the app is left out', (t) async {
+    phone(t);
+    final w = PracticeWallet(); addTearDown(w.dispose);
+    final s = stateWith({'GET /v1/me': (_) => me, 'GET /v1/bookings': (_) => {'items': [booking('confirmed'), {...booking('confirmed'), 'id': 'b2', 'payInApp': false}]}}, wallet: w);
+    await s.start(); await t.pumpWidget(host(s, const WalletScreen())); await t.pumpAndSettle();
+    expect(t.widget<WalletCard>(find.byType(WalletCard)).amount, 'KES 350'); expect(find.text('0712 ••• 678'), findsOneWidget); expect(find.text('Pay now'), findsOneWidget);
+  });
+  testWidgets('the last thing on a page and the tabs stay clear of the phone’s own bar', (t) async {
+    phone(t); t.view.padding = const FakeViewPadding(bottom: 96); t.view.viewPadding = const FakeViewPadding(bottom: 96);
+    final s = stateWith({'GET /v1/me': (_) => me});
+    await s.start(); await t.pumpWidget(host(s, const Shell())); await t.pumpAndSettle();
+    final tabs = t.getRect(find.text('Home').last); expect(tabs.bottom, lessThan(760 - 48 - 16));
+    await t.tap(find.text('Profile')); await t.pumpAndSettle();
+    await t.drag(find.byType(ProfileScreen), const Offset(0, -2000)); await t.pumpAndSettle();
+    expect(t.getRect(find.text('Close your account for good')).bottom, lessThan(tabs.top - 24));
+  });
+  testWidgets('new screens fit a small phone with double-size text', (t) async {
+    phone(t, const Size(320, 640));
+    final s = stateWith({'GET /v1/me': (_) => me}); await s.start();
+    for (final x in [const Scaffold(body: ProfileScreen()), const PasswordScreen(), const DeleteAccountScreen(), const PhotoViewer(['/a.jpg', '/b.jpg'])]) {
+      await t.pumpWidget(host(s, x, scale: 2)); await t.pumpAndSettle(); expect(t.takeException(), null, reason: '$x'); await t.pumpWidget(const SizedBox());
+    }
   });
   test('the card screen closes only on the pages that mean it is finished', () {
     for (final (url, done) in [('https://api.aventorgo.xyz/v1/payments/done?reference=WP-1', true), ('https://standard.paystack.co/close', true),

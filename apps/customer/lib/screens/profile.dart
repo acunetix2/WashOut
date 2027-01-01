@@ -8,9 +8,12 @@ import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/common.dart';
+import '../widgets/motion.dart';
 import 'contact.dart';
+import 'delete_account.dart';
 import 'info.dart';
 import 'notifications.dart';
+import 'password.dart';
 import 'preview.dart';
 import 'vehicles.dart';
 
@@ -21,10 +24,10 @@ class ProfileScreen extends StatelessWidget {
     final app = AppScope.of(context), me = app.me;
     void open(Widget w) => Navigator.push(context, screenRoute(w));
     if (me == null) return const SizedBox();
-    return WashPage(back: false, bottomSpace: 120, children: [
+    return WashPage(back: false, children: [
       const SizedBox(height: Space.sm),
       Row(children: [
-        const CircleAvatar(radius: 40, backgroundColor: Color(0xFFC7DBFC), child: Icon(I.userOn, size: 48, color: C.navy)), const SizedBox(width: Space.md),
+        const ProfilePicture(), const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Semantics(header: true, child: Text(me.fullName ?? '', style: T.title)), Text(prettyPhone(me.phone ?? ''), style: T.body), const SizedBox(height: 6),
           const Pill('Phone verified', I.checkCircle, C.successText, C.successSoft),
@@ -38,6 +41,11 @@ class ProfileScreen extends StatelessWidget {
       ]),
       const SizedBox(height: Space.md),
       _Group([
+        _Item(I.lock, 'Password', me.email == null ? 'Add your email first' : me.hasPassword ? 'Change your password' : 'Sign in with your email too', () => open(me.email == null ? const ChangeContactScreen(email: true) : const PasswordScreen())),
+        _Item(I.devices, 'Sign out other devices', 'Stay signed in only on this phone', () => _signOutOthers(context)),
+      ]),
+      const SizedBox(height: Space.md),
+      _Group([
         _Item(I.help, 'Help and support', 'Get help or contact us', () => open(const HelpScreen())),
         _Item(I.doc, 'Privacy', 'What we store and why', () => open(const PrivacyScreen())),
         if (previewRelease2) _Item(I.mobile, 'Release 2 preview', 'Vehicle check-in design', () => open(const PreviewScreen())),
@@ -46,7 +54,65 @@ class ProfileScreen extends StatelessWidget {
       WashButton('Log out', look: ButtonLook.danger, icon: I.logout, onPressed: () async {
         if (await confirm(context, 'Log out of WashOut?', 'You need a code or your password to sign in again.', 'Log out')) await app.signOut();
       }),
+      const SizedBox(height: Space.lg),
+      _Group([_Item(I.trash, 'Delete account', 'Close your account for good', () => open(const DeleteAccountScreen()))]),
     ]);
+  }
+
+  static Future<void> _signOutOthers(BuildContext context) async {
+    final app = AppScope.read(context);
+    if (!await confirm(context, 'Sign out other devices?', 'Every other phone or computer signed in to your account will need to sign in again.', 'Sign them out', keep: 'Cancel')) return;
+    String said;
+    try {
+      final n = (await app.api.post('/v1/me/sign-out-others') as Json)['ended'] as int;
+      said = n == 0 ? 'No other devices were signed in.' : n == 1 ? '1 device was signed out.' : '$n devices were signed out.';
+    } on ApiException catch (e) { said = e.message; }
+    if (context.mounted) toast(context, said);
+  }
+}
+
+/// The customer's picture. Tapping it adds, changes or removes it.
+class ProfilePicture extends StatefulWidget {
+  const ProfilePicture({super.key});
+  @override
+  State<ProfilePicture> createState() => _ProfilePictureState();
+}
+
+class _ProfilePictureState extends State<ProfilePicture> {
+  bool _busy = false;
+  Future<void> _change() async {
+    final app = AppScope.read(context);
+    final act = await chooseFrom(context, 'Your picture', {'choose': 'Choose a photo', 'take': 'Take a photo', if (app.me?.photoUrl != null) 'remove': 'Remove picture'}, null);
+    if (act == null || !mounted) return;
+    setState(() => _busy = true);
+    String? said;
+    try {
+      if (act == 'remove') {
+        await app.setMe(Me(await app.api.delete('/v1/me/photo') as Json));
+      } else if (await app.pickPicture(camera: act == 'take') case final png?) {
+        await app.setMe(Me(await app.api.putPicture('/v1/me/photo', png) as Json));
+        said = 'Picture saved.';
+      }
+    } on ApiException catch (e) { said = e.message; }
+    // The phone refused the camera, or the file is not a picture it can open.
+    on Exception { said = act == 'take' ? "WashOut couldn't use the camera. Check its permission in your phone settings." : "That photo couldn't be opened. Try another one."; }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (said != null) toast(context, said);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = AppScope.of(context).me?.photoUrl;
+    const none = Icon(I.userOn, size: 48, color: C.navy);
+    return Semantics(button: true, label: _busy ? 'Your picture, saving' : url == null ? 'Add a picture' : 'Change your picture', excludeSemantics: true, onTap: _busy ? null : _change, child: GestureDetector(
+      onTap: _busy ? null : _change,
+      child: SizedBox.square(dimension: 84, child: Stack(children: [
+        ClipOval(child: ColoredBox(color: const Color(0xFFC7DBFC), child: SizedBox.square(dimension: 80, child: _busy ? const Center(child: WashLoader(size: 36, label: null))
+            : url == null ? none : Image.network(photoLink(url), fit: BoxFit.cover, cacheWidth: (80 * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (_, _, _) => none)))),
+        Positioned(right: 0, bottom: 0, child: Container(width: 30, height: 30, decoration: BoxDecoration(color: C.navy, shape: BoxShape.circle, border: Border.all(color: C.background, width: 2)), child: const Icon(I.camera, size: 15, color: Colors.white))),
+      ])),
+    ));
   }
 }
 

@@ -8,6 +8,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/common.dart';
+import '../widgets/photos.dart';
 import 'home.dart';
 import 'review.dart';
 import 'vehicles.dart';
@@ -89,9 +90,9 @@ class _ProviderScreenState extends State<ProviderScreen> {
     final ready = p != null && _vehicle != null && _chosen.isNotEmpty && _time != null;
     final total = p == null ? 0 : _picked.fold(0, (n, s) => n + (_price(s) ?? 0));
     return Scaffold(
-      body: SafeArea(bottom: false, child: ListView(padding: const EdgeInsets.only(bottom: Space.lg), children: [
+      body: SafeArea(bottom: false, child: ListView(padding: EdgeInsets.only(bottom: p == null ? pageEnd(context) : Space.xl), children: [
         const Padding(padding: EdgeInsets.symmetric(horizontal: Space.md), child: WashHeader()),
-        ProviderPhoto(look?.photoUrl, height: 168, width: double.infinity, radius: 0, heroTag: 'photo-${widget.id}'),
+        PhotoGallery(look?.photoUrls ?? const [], heroTag: 'photo-${widget.id}'),
         Padding(padding: const EdgeInsets.all(Space.md), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (look != null) _Title(look),
           if (_error != null && p == null) StatePanel.error(_error!, _load)
@@ -119,14 +120,13 @@ class _ProviderScreenState extends State<ProviderScreen> {
           ],
         ])),
       ])),
-      bottomNavigationBar: p == null ? null : DecoratedBox(
-        decoration: const BoxDecoration(color: C.card, border: Border(top: BorderSide(color: C.border))),
-        child: SafeArea(minimum: const EdgeInsets.fromLTRB(Space.md, 12, Space.md, 12), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      bottomNavigationBar: p == null ? null : BottomBar(
+        Column(mainAxisSize: MainAxisSize.min, children: [
           if (_chosen.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Row(children: [
             Expanded(child: Text(minutes(_picked.fold(0, (n, s) => n + s.durationMinutes)), style: T.small)), Text(kes(total), style: T.title),
           ])),
           WashButton('Book wash', icon: I.calendar, onPressed: ready ? _review : null),
-        ])),
+        ]),
       ),
     );
   }

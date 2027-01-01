@@ -31,7 +31,7 @@ abstract final class I {
   static const eye = IconData(0xe220, fontFamily: 'PhosphorRegular'), eyeOff = IconData(0xe224, fontFamily: 'PhosphorRegular'), card = IconData(0xe1d2, fontFamily: 'PhosphorFill');
   static const wallet = IconData(0xe68a, fontFamily: 'PhosphorRegular'), walletOn = IconData(0xe68a, fontFamily: 'PhosphorFill'), receipt = IconData(0xe3ec, fontFamily: 'PhosphorFill');
   static const gift = IconData(0xe276, fontFamily: 'PhosphorFill'), share = IconData(0xe408, fontFamily: 'PhosphorRegular'), refund = IconData(0xe038, fontFamily: 'PhosphorBold');
-  static const directions = IconData(0xe39c, fontFamily: 'PhosphorRegular'), photo = IconData(0xe2ca, fontFamily: 'PhosphorRegular');
+  static const directions = IconData(0xe39c, fontFamily: 'PhosphorRegular'), trash = IconData(0xe4a6, fontFamily: 'PhosphorRegular'), devices = IconData(0xeba4, fontFamily: 'PhosphorRegular'), photo = IconData(0xe2ca, fontFamily: 'PhosphorRegular');
 }
 
 const serviceKinds = {
@@ -68,6 +68,8 @@ class AppCard extends StatelessWidget {
       );
 }
 
+String photoLink(String url) => url.startsWith('http') ? url : '$apiUrl$url';
+
 class ProviderPhoto extends StatelessWidget {
   const ProviderPhoto(this.url, {super.key, this.width, this.height, this.radius = 12, this.heroTag});
   final String? url;
@@ -81,7 +83,7 @@ class ProviderPhoto extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox(
         width: width, height: height,
-        child: url == null ? empty : Image.network(url!.startsWith('http') ? url! : '$apiUrl$url', fit: BoxFit.cover, excludeFromSemantics: true,
+        child: url == null ? empty : Image.network(photoLink(url!), fit: BoxFit.cover, excludeFromSemantics: true,
             cacheWidth: ((width != null && width!.isFinite ? width! : MediaQuery.sizeOf(context).width) * MediaQuery.devicePixelRatioOf(context)).round(),
             errorBuilder: (_, _, _) => empty,
             loadingBuilder: (_, c, p) => p == null ? c : const ColoredBox(color: C.soft)),
@@ -375,19 +377,32 @@ class WashHeader extends StatelessWidget {
       );
 }
 
+/// Room under the last thing on a page, clear of the phone's own bar and of the tabs.
+double pageEnd(BuildContext context) => MediaQuery.paddingOf(context).bottom + Space.xl;
+
+/// A fixed action at the bottom, held clear of the phone's own bar.
+class BottomBar extends StatelessWidget {
+  const BottomBar(this.child, {super.key});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: const BoxDecoration(color: C.card, border: Border(top: BorderSide(color: C.border))),
+        child: Padding(padding: EdgeInsets.fromLTRB(Space.md, 12, Space.md, MediaQuery.paddingOf(context).bottom + Space.md), child: child),
+      );
+}
+
 /// Standard light page: header, title, scrolling body and an optional fixed action.
 class WashPage extends StatelessWidget {
-  const WashPage({super.key, this.title, this.subtitle, required this.children, this.back = true, this.trailing, this.footer, this.onRefresh, this.bottomSpace = Space.lg});
+  const WashPage({super.key, this.title, this.subtitle, required this.children, this.back = true, this.trailing, this.footer, this.onRefresh});
   final String? title, subtitle;
   final List<Widget> children;
   final bool back;
   final Widget? trailing, footer;
   final Future<void> Function()? onRefresh;
-  final double bottomSpace;
   @override
   Widget build(BuildContext context) {
     Widget list = ListView(
-      padding: EdgeInsets.fromLTRB(Space.md, 0, Space.md, bottomSpace),
+      padding: EdgeInsets.fromLTRB(Space.md, 0, Space.md, footer == null ? pageEnd(context) : Space.xl),
       physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
       children: [
         WashHeader(back: back, trailing: trailing),
@@ -403,10 +418,7 @@ class WashPage extends StatelessWidget {
     if (onRefresh != null) list = RefreshIndicator(color: C.navy, onRefresh: onRefresh!, child: list);
     return Scaffold(
       body: SafeArea(bottom: false, child: list),
-      bottomNavigationBar: footer == null ? null : DecoratedBox(
-        decoration: const BoxDecoration(color: C.card, border: Border(top: BorderSide(color: C.border))),
-        child: SafeArea(minimum: const EdgeInsets.fromLTRB(Space.md, 12, Space.md, 12), child: footer!),
-      ),
+      bottomNavigationBar: footer == null ? null : BottomBar(footer!),
     );
   }
 }
@@ -432,8 +444,9 @@ InputDecoration _box({String? error, Widget? suffix, String? hint}) {
   );
 }
 
-class LabeledField extends StatelessWidget {
-  const LabeledField(this.label, this.controller, {super.key, this.error, this.hint, this.caps = TextCapitalization.words, this.onChanged, this.maxLength, this.keyboard, this.autofill});
+class LabeledField extends StatefulWidget {
+  const LabeledField(this.label, this.controller, {super.key, this.error, this.hint, this.caps = TextCapitalization.words, this.onChanged, this.maxLength, this.keyboard, this.autofill, this.secret = false});
+  final bool secret;
   final TextInputType? keyboard;
   final String? autofill;
   final String label;
@@ -443,11 +456,19 @@ class LabeledField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final int? maxLength;
   @override
+  State<LabeledField> createState() => _LabeledFieldState();
+}
+
+class _LabeledFieldState extends State<LabeledField> {
+  late bool _hidden = widget.secret;
+  @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        ExcludeSemantics(child: Text(label, style: T.label)), const SizedBox(height: 6),
-        Semantics(label: label, child: TextField(controller: controller, style: T.strong.copyWith(fontWeight: FontWeight.w500), textCapitalization: caps, keyboardType: keyboard,
-            autofillHints: autofill == null ? null : [autofill!], onChanged: onChanged, maxLength: maxLength, buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
-            textInputAction: TextInputAction.next, decoration: _box(error: error, hint: hint))),
+        ExcludeSemantics(child: Text(widget.label, style: T.label)), const SizedBox(height: 6),
+        Semantics(label: widget.label, child: TextField(controller: widget.controller, style: T.strong.copyWith(fontWeight: FontWeight.w500), textCapitalization: widget.secret ? TextCapitalization.none : widget.caps, keyboardType: widget.keyboard,
+            obscureText: _hidden, enableSuggestions: !widget.secret, autocorrect: !widget.secret,
+            autofillHints: widget.autofill == null ? null : [widget.autofill!], onChanged: widget.onChanged, maxLength: widget.maxLength, buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+            textInputAction: TextInputAction.next, decoration: _box(error: widget.error, hint: widget.hint, suffix: !widget.secret ? null : IconButton(
+                tooltip: _hidden ? 'Show password' : 'Hide password', onPressed: () => setState(() => _hidden = !_hidden), icon: Icon(_hidden ? I.eyeOff : I.eye, size: 22, color: C.heading))))),
       ]);
 }
 

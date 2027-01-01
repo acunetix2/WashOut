@@ -37,7 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: RefreshIndicator(
         color: C.navy,
         onRefresh: () async => _loader.currentState?.reload(),
-        child: ListView(padding: const EdgeInsets.only(bottom: 120), physics: const AlwaysScrollableScrollPhysics(), children: [
+        child: ListView(padding: EdgeInsets.only(bottom: pageEnd(context)), physics: const AlwaysScrollableScrollPhysics(), children: [
           _Hero(onBell: () => _open(const NotificationsScreen()), onSearch: () => _open(const ProvidersScreen(focusSearch: true)),
               place: app.position != null ? 'Near me' : app.area ?? 'All areas', onPlace: () => choosePlace(context)),
           Padding(

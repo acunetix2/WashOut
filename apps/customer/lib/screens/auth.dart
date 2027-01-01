@@ -404,7 +404,10 @@ class _ResendLineState extends State<ResendLine> {
 
 /// One code screen for phone and email, used by sign-in, recovery and account changes.
 class CodeScreen extends StatefulWidget {
-  const CodeScreen({super.key, required this.title, required this.target, required this.wait, required this.send, required this.verify});
+  const CodeScreen({super.key, required this.title, required this.target, required this.wait, required this.send, required this.verify, this.action});
+
+  /// Wording for a step that cannot be undone. It then waits for the button instead of going ahead at the sixth digit.
+  final String? action;
   final String title, target;
   final int wait;
   final SendCode send;
@@ -442,10 +445,10 @@ class _CodeScreenState extends State<CodeScreen> {
           TextSpan(text: widget.target, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
         ])),
         children: [
-          CodeBoxes(controller: _code, focus: _focus, onFull: _verify),
+          CodeBoxes(controller: _code, focus: _focus, onFull: widget.action == null ? _verify : _focus.unfocus),
           ResendLine(wait: widget.wait, send: widget.send, onError: (e) => setState(() => _error = e)),
           InlineError(_error),
-          WashButton('Verify code', onDark: true, loading: _busy, onPressed: _code.text.length == 6 ? _verify : null),
+          WashButton(widget.action ?? 'Verify code', onDark: true, loading: _busy, onPressed: _code.text.length == 6 ? _verify : null),
         ],
       );
 }

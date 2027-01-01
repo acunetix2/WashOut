@@ -2,8 +2,9 @@ typedef Json = Map<String, dynamic>;
 List<R> _list<R>(Object? v, R Function(Json) f) => [for (final x in (v as List? ?? [])) f(x as Json)];
 
 class Me {
-  Me(Json j) : phone = j['phone'], email = j['email'], fullName = j['fullName'], suggestedName = j['suggestedName'];
-  final String? phone, email, fullName, suggestedName;
+  Me(Json j) : phone = j['phone'], email = j['email'], fullName = j['fullName'], suggestedName = j['suggestedName'], photoUrl = j['photoUrl'], hasPassword = j['hasPassword'] ?? false;
+  final String? phone, email, fullName, suggestedName, photoUrl;
+  final bool hasPassword;
 }
 
 class Category {
@@ -40,7 +41,7 @@ class Provider {
         verifiedAt = j['verifiedAt'] == null ? null : DateTime.parse(j['verifiedAt']), fromPriceKes = j['fromPriceKes'],
         kinds = [...?(j['kinds'] as List?)?.cast<String>()], bookingWindowDays = j['bookingWindowDays'],
         manualConfirmation = j['confirmationMode'] == 'manual', cancelCutoff = j['cancelCutoffMinutes'],
-        rescheduleCutoff = j['rescheduleCutoffMinutes'], services = _list(j['services'], Service.new);
+        rescheduleCutoff = j['rescheduleCutoffMinutes'], photoUrls = (j['photoUrls'] as List?)?.cast<String>() ?? [?j['photoUrl'] as String?], services = _list(j['services'], Service.new);
   final String id, name, area, address, phone;
   final String? description, photoUrl, opens, closes;
   final double lat, lng;
@@ -49,7 +50,8 @@ class Provider {
   final DateTime? verifiedAt;
   final int? fromPriceKes, cancelCutoff, rescheduleCutoff;
   final int bookingWindowDays;
-  final List<String> kinds;
+  /// The cover comes first.
+  final List<String> kinds, photoUrls;
   final List<Service> services;
 }
 
@@ -78,14 +80,16 @@ class Booking {
         vehicleLabel = j['vehicleLabel'], cancelReason = j['cancelReason'], providerId = j['providerId'],
         providerName = j['providerName'], providerPhone = j['providerPhone'], area = j['area'], address = j['address'],
         lat = (j['lat'] as num).toDouble(), lng = (j['lng'] as num).toDouble(), photoUrl = j['photoUrl'],
-        canCancel = j['canCancel'], canReschedule = j['canReschedule'],
+        canCancel = j['canCancel'], canReschedule = j['canReschedule'], payInApp = j['payInApp'] ?? true,
         services = _list(j['services'], BookedService.new), events = _list(j['events'], BookingEvent.new);
   final String id, reference, status, registration, vehicleLabel, providerId, providerName, providerPhone, area, address;
   final String? cancelReason, photoUrl;
   final DateTime startsAt, endsAt;
   final int totalKes;
   final double lat, lng;
-  final bool canCancel, canReschedule;
+
+  /// Whether this car wash can be paid in the app.
+  final bool canCancel, canReschedule, payInApp;
   final List<BookedService> services;
   final List<BookingEvent> events;
   String get serviceNames => services.map((s) => s.name).join(', ');

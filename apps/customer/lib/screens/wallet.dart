@@ -12,6 +12,7 @@ import '../widgets/brand.dart';
 import '../widgets/buttons.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
+import '../widgets/wallet_card.dart';
 import 'bookings.dart';
 import 'card.dart';
 import 'shell.dart';
@@ -78,7 +79,7 @@ class _WalletScreenState extends State<WalletScreen> {
   Widget build(BuildContext context) {
     void open(Widget w) => Navigator.push(context, screenRoute(w));
     return WashPage(
-      back: false, title: 'Wallet', subtitle: 'Pay for washes and see your receipts', bottomSpace: 120,
+      back: false, title: 'Wallet', subtitle: 'Pay for washes and see your receipts',
       onRefresh: () async => _loader.currentState?.reload(),
       children: [
         const PracticeNote(),
@@ -119,23 +120,20 @@ class _DueCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final one = due.length == 1 ? due.first : null;
-    final light = T.body.copyWith(color: const Color(0xFFD5DDEF));
-    return Container(
-      padding: const EdgeInsets.all(Space.lg),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.card + 4), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [C.navy, C.navyDeep])),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('To pay', style: light), const SizedBox(height: 4),
-          FittedBox(fit: BoxFit.scaleDown, child: Text(kes(due.fold(0, (n, b) => n + b.totalKes)), style: T.display.copyWith(color: Colors.white, fontSize: 34))),
-          const SizedBox(height: 4),
-          Text(due.isEmpty ? "You're all paid up" : one != null ? '${one.providerName}, ${shortDate(one.startsAt)}' : 'For ${due.length} bookings', style: light),
-        ])),
-        const SizedBox(height: Space.lg),
-        due.isEmpty ? WashButton('Find a car wash', onDark: true, look: ButtonLook.outlineLight, onPressed: () => Shell.openHome(context))
-            : WashButton(one != null ? 'Pay now' : 'Pay the next one', onDark: true, onPressed: () => openPay(context, due.first)),
-      ]),
-    );
+    final app = AppScope.of(context), phone = _phoneOf(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: WalletCard(
+          amount: kes(due.fold(0, (n, b) => n + b.totalKes)), name: app.me?.fullName ?? '', phone: phone == null ? null : _masked(phone)))),
+      const SizedBox(height: Space.lg),
+      Text(due.isEmpty ? "You're all paid up" : one != null ? '${one.providerName}, ${shortDate(one.startsAt)}' : 'For ${due.length} bookings', style: T.strong, textAlign: TextAlign.center),
+      const SizedBox(height: 12),
+      due.isEmpty ? WashButton('Find a car wash', look: ButtonLook.outline, onPressed: () => Shell.openHome(context))
+          : WashButton(one != null ? 'Pay now' : 'Pay the next one', onPressed: () => openPay(context, due.first)),
+    ]);
   }
+
+  /// Like 0712 ••• 678, because a wallet is often opened with people around.
+  static String _masked(String phone) => '0${phone.substring(4, 7)} ••• ${phone.substring(phone.length - 3)}';
 }
 
 class _DueRow extends StatelessWidget {

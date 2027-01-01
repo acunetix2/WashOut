@@ -31,7 +31,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
 
   @override
   Widget build(BuildContext context) => WashPage(
-        back: false, title: 'My bookings', subtitle: 'See and manage your car washes', bottomSpace: 120,
+        back: false, title: 'My bookings', subtitle: 'See and manage your car washes',
         trailing: BellButton(onTap: () => Navigator.push(context, screenRoute(const NotificationsScreen()))),
         onRefresh: () async => _loader.currentState?.reload(),
         children: [

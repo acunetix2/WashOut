@@ -51,8 +51,10 @@ class _ShellState extends State<Shell> {
           child: Scaffold(
             extendBody: true,
             body: IndexedStack(index: tab == 3 && !wallet ? 0 : tab, children: [const HomeScreen(), const BookingsScreen(), const ProfileScreen(), if (wallet) const WalletScreen()]),
-            bottomNavigationBar: SafeArea(
-              minimum: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.md),
+            bottomNavigationBar: Container(
+              // The page fades out behind the tabs, and there is always a gap above the phone's own bar.
+              decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00F9FAFE), C.background], stops: [0, .6])),
+              padding: EdgeInsets.fromLTRB(Space.md, 0, Space.md, MediaQuery.paddingOf(context).bottom + Space.md),
               child: DecoratedBox(
                 decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(32),
                     boxShadow: const [BoxShadow(color: Color(0x2202214D), blurRadius: 24, offset: Offset(0, 6))]),

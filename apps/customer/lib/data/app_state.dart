@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'api.dart';
 import 'google.dart';
 import 'models.dart';
+import 'picture.dart';
 import 'unlock.dart';
 import 'wallet.dart';
 
@@ -9,12 +10,13 @@ enum AuthStage { starting, offline, signedOut, locked, needsName, needsPhone, of
 
 /// Session, chosen area and "something changed" signals shared by the screens.
 class AppState extends ChangeNotifier {
-  AppState(this.api, {PhoneUnlock? unlock, GoogleAccounts? google, this.wallet}) : phoneUnlock = unlock ?? DevicePhoneUnlock(), google = google ?? DeviceGoogleAccounts() {
+  AppState(this.api, {PhoneUnlock? unlock, GoogleAccounts? google, this.wallet, this.pickPicture = devicePicture}) : phoneUnlock = unlock ?? DevicePhoneUnlock(), google = google ?? DeviceGoogleAccounts() {
     api.onSignedOut = () => _set(AuthStage.signedOut);
   }
   final Api api;
   final PhoneUnlock phoneUnlock;
   final GoogleAccounts google;
+  final PickPicture pickPicture;
 
   final Wallet? wallet;
   AuthStage stage = AuthStage.starting;

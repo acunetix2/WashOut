@@ -93,7 +93,7 @@ abstract class Wallet extends ChangeNotifier {
 
   /// A booking can be paid once the car wash has confirmed it, until the vehicle is collected.
   bool canPay(Booking b) {
-    if (!open || b.status == 'pending_confirmation' || b.isCancelled || b.isDone) return false;
+    if (!open || !b.payInApp || b.status == 'pending_confirmation' || b.isCancelled || b.isDone) return false;
     final s = latestFor(b.id)?.state;
     return s == null || s == PayState.failed || s == PayState.atWash;
   }
