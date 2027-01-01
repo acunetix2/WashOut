@@ -7,7 +7,7 @@ export interface Mail {
   sections: { title: string; text: string }[];
 }
 export const SUPPORT_EMAIL = 'support@washout.online';
-const LOGO = 'https://media.aventorgo.xyz/brand/email-logo.png';
+const LOGO = 'https://media.washout.online/brand/email-logo.png';
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const FONT = "font-family:Figtree,'Segoe UI',Arial,sans-serif";
 

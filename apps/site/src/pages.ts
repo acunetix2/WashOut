@@ -51,7 +51,7 @@ ${home && html`<link rel="preload" as="image" href="/img/wash-1600.webp" media="
 <style>${new Html(css)}</style>${facts.map(data)}</head>
 <body class="${over ? 'over' : ''}"><a class="skip" href="#main">Skip to content</a>
 <header class="bar"><button type="button" class="menu-btn" popovertarget="menu" aria-label="Menu"><i aria-hidden="true"></i><span>Menu</span></button>${logo}<div class="acts"><a class="btn list" href="/for-car-washes">List your car wash</a><a class="btn" href="/app">Get the app</a></div></header>
-<div id="menu" popover><button type="button" class="close" popovertarget="menu" popovertargetaction="hide">Close</button><nav aria-label="Main"><ul>${MENU.map(([p, t], i) => html`<li style="--i:${i}"><a href="${p}" ${p === path && new Html('aria-current="page"')}>${t}</a></li>`)}</ul>
+<div id="menu" popover><button type="button" class="close" popovertarget="menu" popovertargetaction="hide" aria-label="Close menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg></button><nav aria-label="Main"><ul>${MENU.map(([p, t], i) => html`<li style="--i:${i}"><a href="${p}" ${p === path && new Html('aria-current="page"')}>${t}</a></li>`)}</ul>
 <ul class="small" style="--i:${MENU.length}"><li><a href="/about">About WashOut</a></li><li><a href="/contact">Contact</a></li><li><a href="${PORTAL}/sign-in">Car wash sign in</a></li></ul></nav></div>
 <main id="main">${body}</main>
 <footer><div class="cols">

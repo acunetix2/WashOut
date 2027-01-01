@@ -1,4 +1,4 @@
-export interface Env { ASSETS: { fetch(req: Request): Promise<Response> }; API_ORIGIN: string; /** Only for trying another day, like 2027-12-12. */ TODAY?: string }
+export interface Env { ASSETS: { fetch(req: Request): Promise<Response> }; API_ORIGIN: string; RELEASE?: { id: string }; /** Only for trying another day, like 2027-12-12. */ TODAY?: string }
 interface Hours { weekday: number; opens: string; closes: string }
 export interface Wash {
   id: string; name: string; area: string; address: string; lat: number; lng: number; description: string | null; phone: string | null; fromPriceKes: number | null; kinds: string[]; photoUrls: string[]; hours: Hours[];

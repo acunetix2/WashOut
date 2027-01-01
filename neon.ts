@@ -9,7 +9,8 @@ export default defineConfig({
       name: 'WashOut API',
       source: './api/src/function.ts',
       runtime: 'nodejs24',
-      customDomains: ['api.aventorgo.xyz'],
+      // The first address stays: apps already on phones and Paystack still call it.
+      customDomains: ['api.aventorgo.xyz', 'api.washout.online'],
       env: {
         NODE_ENV: 'production',
         // Neon's own DATABASE_URL opens the "neondb" database. Our tables are in "washout".
@@ -33,7 +34,7 @@ export default defineConfig({
         R2_ACCESS_KEY_ID: required('R2_ACCESS_KEY_ID'),
         R2_SECRET_ACCESS_KEY: required('R2_SECRET_ACCESS_KEY'),
         R2_BUCKET: required('R2_BUCKET'),
-        R2_PUBLIC_URL: 'https://media.aventorgo.xyz',
+        R2_PUBLIC_URL: 'https://media.washout.online',
       },
     },
   },
