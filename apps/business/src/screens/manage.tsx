@@ -2,17 +2,17 @@ import { ChartBar, MapPin, PaperPlaneTilt, Plus, UserPlus } from '@phosphor-icon
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, get } from '../api.ts';
-import { Bars } from '../chart.tsx';
+import { Bars, BusyHours } from '../chart.tsx';
 import { useBusiness } from '../business.tsx';
-import { BUSINESS_STATUS, ROLES, addDays, dayShort, duration, kes, noon, phone, plural, today } from '../format.ts';
+import { BUSINESS_STATUS, ROLES, addDays, change, dayShort, duration, kes, noon, phone, plural, today } from '../format.ts';
 import { useSession } from '../session.tsx';
 import type { Location, Report, Role, Staff, Team as TeamData } from '../types.ts';
 import { Button, Choices, Dialog, Empty, Field, Load, Note, Problem, Tabs, useSave, useToast } from '../ui.tsx';
-import { BaysEditor, DetailsForm, HoursForm, LocationForm, PhotoPicker, RulesForm, ServicesEditor } from './editors.tsx';
+import { AmenitiesForm, BaysEditor, DetailsForm, HoursForm, LocationForm, PhotoPicker, RulesForm, ServicesEditor } from './editors.tsx';
 
 export const Services = () => <><header className="page"><div><h1>Services</h1><p>What customers can book, and what it costs</p></div></header><ServicesEditor /></>;
 
-type Part = 'hours' | 'bays' | 'rules' | 'photo' | 'address';
+type Part = 'hours' | 'bays' | 'rules' | 'extras' | 'photo' | 'address';
 export function Locations() {
   const { business } = useBusiness(), [id, setId] = useState(business.locations[0]?.id), [part, setPart] = useState<Part>('hours'), [adding, setAdding] = useState(false), toast = useToast();
   const loc: Location | undefined = business.locations.find((l) => l.id === id) ?? business.locations[0];
@@ -23,9 +23,9 @@ export function Locations() {
       {!loc ? <Empty icon={MapPin} title="No location yet" action={add}>Add where customers bring their vehicles.</Empty> : <>
         {business.locations.length > 1 && <Tabs label="Location" value={loc.id} onChange={setId} options={business.locations.map((l) => [l.id, l.name])} />}
         <section className="card place">{loc.photoUrl ? <img src={loc.photoUrl} alt="" /> : <span className="noimg"><MapPin size={32} weight="fill" aria-hidden /></span>}<div><h2>{loc.name}</h2><p>{loc.address}, {loc.area}</p><p>{plural(loc.bays.filter((b) => b.active).length, 'open bay')}{!loc.active && ' · Paused'}</p></div></section>
-        <Tabs label="Edit" value={part} onChange={setPart} options={[['hours', 'Hours'], ['bays', 'Bays'], ['rules', 'Booking rules'], ['photo', 'Photos'], ['address', 'Address']]} />
+        <Tabs label="Edit" value={part} onChange={setPart} options={[['hours', 'Hours'], ['bays', 'Bays'], ['rules', 'Booking rules'], ['extras', 'What you have'], ['photo', 'Photos'], ['address', 'Address']]} />
         <section className="card pad enter" key={loc.id + part}>
-          {part === 'hours' && <HoursForm loc={loc} />}{part === 'bays' && <BaysEditor loc={loc} />}{part === 'rules' && <RulesForm loc={loc} />}{part === 'photo' && <PhotoPicker loc={loc} />}{part === 'address' && <LocationForm loc={loc} onDone={() => toast('Address saved')} />}
+          {part === 'hours' && <HoursForm loc={loc} />}{part === 'bays' && <BaysEditor loc={loc} />}{part === 'rules' && <RulesForm loc={loc} />}{part === 'extras' && <AmenitiesForm loc={loc} />}{part === 'photo' && <PhotoPicker loc={loc} />}{part === 'address' && <LocationForm loc={loc} onDone={() => toast('Address saved')} />}
         </section></>}
       {adding && <Dialog title="Add location" sub="Then set its hours, photo and prices" onClose={() => setAdding(false)}><LocationForm action="Add location" onDone={() => { setAdding(false); toast('Location added'); }} /></Dialog>}
     </>
@@ -59,21 +59,20 @@ export function Team() {
   );
 }
 
-const RANGES = { today: 1, week: 7, month: 30 } as const;
+const RANGES = { today: 1, week: 7, month: 30, quarter: 90 } as const, BEFORE = { today: 'yesterday', week: 'the 7 days before', month: 'the 30 days before', quarter: 'the 90 days before' } as const;
 export function Reports() {
   const { business, location } = useBusiness(), [range, setRange] = useState<keyof typeof RANGES>('week'), to = today(), from = addDays(to, 1 - RANGES[range]);
-  const q = useQuery({ queryKey: ['report', business.id, location?.id, from, to], placeholderData: keepPreviousData, queryFn: () => get<Report>(`/business/${business.id}/reports?from=${from}&to=${to}${location ? `&locationId=${location.id}` : ''}`) });
+  const ask = (from: string, to: string) => ({ queryKey: ['report', business.id, location?.id, from, to], placeholderData: keepPreviousData, queryFn: () => get<Report>(`/business/${business.id}/reports?from=${from}&to=${to}${location ? `&locationId=${location.id}` : ''}`) });
+  const q = useQuery(ask(from, to)), before = useQuery(ask(addDays(from, -RANGES[range]), addDays(from, -1))), was = before.isPlaceholderData ? undefined : before.data, than = BEFORE[range];
   return (
     <>
-      <header className="page"><div><h1>Reports</h1><p>{from === to ? dayShort(noon(to)) : `${dayShort(noon(from))} – ${dayShort(noon(to))}`}</p></div><Tabs label="Period" value={range} onChange={setRange} options={[['today', 'Today'], ['week', '7 days'], ['month', '30 days']]} /></header>
+      <header className="page"><div><h1>Reports</h1><p>{from === to ? dayShort(noon(to)) : `${dayShort(noon(from))} – ${dayShort(noon(to))}`}</p></div><Tabs label="Period" value={range} onChange={setRange} options={[['today', 'Today'], ['week', '7 days'], ['month', '30 days'], ['quarter', '90 days']]} /></header>
       <Load q={q}>{(r) => <div className={q.isPlaceholderData ? 'stale' : ''}>
-        <div className="tiles">
-          <div className="card hero"><p>Value of finished washes</p><strong>{kes(r.valueKes)}</strong><small>From your price list. It is not a record of money received.</small></div>
-          {([['Finished washes', r.completed], ['App bookings', r.appBookings], ['Walk-ins', r.walkIns], ['Cancelled', r.cancelled], ['Average wash', r.averageWashMinutes === null ? '–' : duration(r.averageWashMinutes)], ['Returning app customers', `${r.returning} of ${r.customers}`]] as const).map(([l, v]) => <div key={l} className="card tile"><p>{l}</p><strong>{v}</strong></div>)}
-        </div>
+        <dl className="pulse wide">{([['Value of finished washes', kes(r.valueKes), change(r.valueKes, was?.valueKes, than) ?? 'From your price list, not money received'], ['Finished washes', r.completed, change(r.completed, was?.completed, than)], ['Average sale', r.completed ? kes(Math.round(r.valueKes / r.completed)) : '–', was?.completed && r.completed ? change(r.valueKes / r.completed, was.valueKes / was.completed, than) : null],
+          ['App bookings', r.appBookings, `${r.walkIns} walk-ins`], ['Cancelled', r.cancelled, change(r.cancelled, was?.cancelled, than)], ['Average wash', r.averageWashMinutes === null ? '–' : duration(r.averageWashMinutes), 'From start to finish'], ['Came back', `${r.returning} of ${r.customers}`, 'App customers, in this period']] as const).map(([l, v, n]) => <div key={l}><dt>{l}</dt><dd>{v}{n && <small>{n}</small>}</dd></div>)}</dl>
         {r.completed === 0 ? <Empty icon={ChartBar} title="No finished washes yet">They'll show up here once vehicles are washed.</Empty> : <div className="two">
           {r.days.length > 1 && <Bars title="Finished washes by day" days={r.days.map((d) => ({ date: d.date, count: d.completed, note: kes(d.valueKes) }))} one="wash" many="washes" noteTitle="Value" />}
-          <section className="card pad"><h2>Services</h2><table><thead><tr><th>Service</th><th>Washes</th><th>Value</th></tr></thead><tbody>{r.services.map((s) => <tr key={s.name}><td>{s.name}</td><td>{s.count}</td><td>{kes(s.valueKes)}</td></tr>)}</tbody></table></section></div>}
+          <BusyHours cells={r.hours} /><section className="card pad"><h2>Services</h2><table><thead><tr><th>Service</th><th>Washes</th><th>Value</th></tr></thead><tbody>{r.services.map((s) => <tr key={s.name}><td>{s.name}</td><td>{s.count}</td><td>{kes(s.valueKes)}</td></tr>)}</tbody></table></section></div>}
       </div>}</Load>
     </>
   );

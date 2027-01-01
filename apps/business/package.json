@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "screens": "node tool/screens.mjs",
     "screens:admin": "node tool/admin-screens.mjs",
-    "screens:payments": "node tool/payments-screens.mjs"
+    "screens:payments": "node tool/payments-screens.mjs",
+    "screens:reviews": "node tool/reviews-screens.mjs",
+    "screens:busy": "node tool/busy-screens.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

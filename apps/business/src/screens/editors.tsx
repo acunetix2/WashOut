@@ -175,7 +175,16 @@ export function RulesForm({ loc }: { loc: Location }) {
   );
 }
 
-export const KINDS: [string, string, number][] = [['exterior', 'Exterior wash', 30], ['interior', 'Interior cleaning', 45], ['full', 'Full wash', 60], ['detailing', 'Detailing', 180], ['waxing', 'Waxing', 60], ['polishing', 'Polishing', 120], ['upholstery', 'Upholstery cleaning', 120], ['other', 'Other', 30]];
+const AMENITIES: [string, string][] = [['shop', 'Mini mart'], ['cafe', 'Café'], ['waiting', 'Waiting area'], ['wifi', 'Wi-Fi'], ['toilets', 'Toilets'], ['parts', 'Car accessories'], ['tyres', 'Tyre service']];
+export function AmenitiesForm({ loc }: { loc: Location }) {
+  const { save: put } = useBusiness(), save = useSave(), toast = useToast(), [on, set] = useState(loc.amenities);
+  return <form className="stack" onSubmit={submit(() => save.run(async () => { await put('PUT', `/business/locations/${loc.id}`, { ...rulesOf(loc), amenities: on }); toast('Saved'); }))}>
+    <p>Customers can search for these. Turn on only what you have at this location.</p>
+    <div className="grid2">{AMENITIES.map(([k, label]) => <Switch key={k} label={label} on={on.includes(k)} onChange={(v) => set(v ? [...on, k] : on.filter((x) => x !== k))} />)}</div>
+    <Problem>{save.message}</Problem><Button type="submit" busy={save.busy}>Save</Button></form>;
+}
+
+export const KINDS: [string, string, number][] = [['exterior', 'Exterior wash', 30], ['interior', 'Interior cleaning', 45], ['full', 'Full wash', 60], ['detailing', 'Detailing', 180], ['waxing', 'Waxing', 60], ['polishing', 'Polishing', 120], ['upholstery', 'Upholstery cleaning', 120], ['carpet', 'Carpet cleaning', 120], ['mats', 'Mat washing', 20], ['engine', 'Engine wash', 45], ['other', 'Other', 30]];
 
 function ServiceForm({ service, onClose }: { service?: Service; onClose: () => void }) {
   const { business, save: put } = useBusiness(), categories = useCategories(), save = useSave(), toast = useToast();

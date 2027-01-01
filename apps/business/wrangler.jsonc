@@ -2,6 +2,9 @@
   "name": "washout-business",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  // The old workers.dev address keeps working for people who saved it.
+  "workers_dev": true,
+  "routes": [{ "pattern": "business.washout.online", "custom_domain": true }],
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",

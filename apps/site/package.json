@@ -1,0 +1,8 @@
+{
+  "name": "@washout/site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node tool/check.mjs"
+  }
+}

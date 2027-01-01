@@ -12,15 +12,15 @@ import { deliver, notify } from './notifications.ts';
 
 const PAGE = 50;
 const paged = z.object({ q: z.string().trim().max(80).default(''), page: z.coerce.number().int().min(1).max(10_000).default(1) });
-const NAME = `coalesce(p.full_name, nullif(u.name, ''))`;
+export const NAME = `coalesce(p.full_name, nullif(u.name, ''))`;
 /** Accounts that use the app as a customer. Car wash and WashOut staff count once they add a vehicle. */
-const CUSTOMER = `u.status <> 'deleted' AND (EXISTS (SELECT 1 FROM vehicles v WHERE v.customer_id = u.id)
+export const CUSTOMER = `u.status <> 'deleted' AND (EXISTS (SELECT 1 FROM vehicles v WHERE v.customer_id = u.id)
   OR (u.platform_role IS NULL AND NOT EXISTS (SELECT 1 FROM business_staff m WHERE m.user_id = u.id AND m.status = 'active')))`;
 const ON_SITE = `('vehicle_received','waiting','washing','quality_inspection','completed','ready_for_collection')`;
 const DAY = `(k.starts_at AT TIME ZONE 'Africa/Nairobi')::date`;
 /** "0712 345" and "+254712345" find the same number. Fewer than 4 digits is not treated as a phone search. */
-const digits = (q: string) => { const d = q.replace(/\D/g, '').replace(/^(254|0)/, ''); return d.length >= 4 && !/[a-z]/i.test(q) ? d : null; };
-const plate = (q: string) => q.toUpperCase().replace(/\s/g, '');
+export const digits = (q: string) => { const d = q.replace(/\D/g, '').replace(/^(254|0)/, ''); return d.length >= 4 && !/[a-z]/i.test(q) ? d : null; };
+export const plate = (q: string) => q.toUpperCase().replace(/\s/g, '');
 
 const BOOKING = `SELECT k.id, k.reference, k.source, k.status, k.starts_at AS "startsAt", k.ends_at AS "endsAt", k.created_at AS "createdAt", k.total_kes AS "totalKes", k.registration, k.vehicle_label AS "vehicleLabel",
     k.cancel_reason AS "cancelReason", b.id AS "businessId", b.name AS "businessName", b.phone AS "businessPhone", l.name AS "locationName", l.area, w.name AS "bayName",

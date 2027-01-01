@@ -68,7 +68,7 @@ export function BookingDrawer({ id, onClose }: { id: string; onClose: () => void
             ? <Select label="Bay" value={b.bayId} disabled={act.busy} onText={(bayId) => act.run(() => api('PUT', `/business/bookings/${b.id}/assign`, { bayId }), 'Bay changed')}>{bays.filter((x) => x.active || x.id === b.bayId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
             : <span>{b.bayName}{business.locations.length > 1 && ` · ${b.locationName}`}</span>}</li>
         </ul>
-        <dl className="bill">{b.services.map((s) => <div key={s.serviceId}><dt>{s.name}</dt><dd>{kes(s.priceKes)}</dd></div>)}<div className="total"><dt>Total</dt><dd>{kes(b.totalKes)}</dd></div></dl>
+        <dl className="bill">{b.services.map((s) => <div key={s.serviceId}><dt>{s.name}</dt><dd>{kes(s.priceKes)}</dd></div>)}{b.rewardKes > 0 && <div><dt>Free wash from loyalty card</dt><dd>-{kes(b.rewardKes)}</dd></div>}<div className="total"><dt>Total</dt><dd>{kes(b.totalKes)}</dd></div></dl>
         <h3>History</h3>
         <ol className="timeline">{b.events.map((e, i) => <li key={i}><i><Check size={14} weight="bold" aria-hidden /></i><span><b>{e.type === 'rescheduled' ? 'Time changed' : e.type === 'assigned' ? 'Bay changed' : e.status === 'pending_confirmation' ? 'Booked' : STATUS[e.status].label}</b><small>{e.by}</small></span><time dateTime={e.at}>{isoDate(new Date(e.at)) === today() ? time(e.at) : `${dayShort(e.at)}, ${time(e.at)}`}</time></li>)}</ol>
         {can('desk') && (['pending_confirmation', 'confirmed'].includes(b.status) || actions(b, true).cancel) && <div className="quiet">

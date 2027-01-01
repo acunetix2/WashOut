@@ -8,6 +8,7 @@ import { BUSINESS_STATUS, DAYS, WEEK, duration, kes, phone, plural } from '../..
 import type { AdminBusiness, AdminList, BusinessStatus, Decision, Location } from '../../types.ts';
 import { Button, Dialog, Empty, Load, Note, Problem, Tabs, TextArea, useSave, useToast } from '../../ui.tsx';
 import { Notes, Search, initial, useCan, useFilters, when } from './parts.tsx';
+import { Performance } from './performance.tsx';
 
 const LISTS: [BusinessStatus, string][] = [['submitted', 'Waiting'], ['info_requested', 'Needs information'], ['approved', 'Approved'], ['suspended', 'Suspended'], ['rejected', 'Not approved'], ['draft', 'Not sent yet'], ['closed', 'Closed']];
 const State = ({ status }: { status: BusinessStatus }) => <span className={`chip ${BUSINESS_STATUS[status][0]}`}>{BUSINESS_STATUS[status][1]}</span>;
@@ -53,12 +54,12 @@ export function Review() {
         <header className="page"><div><h1>{b.name}</h1><p>{b.submittedAt ? `Sent for review ${when(b.submittedAt)}` : 'Not sent for review yet'}</p></div><State status={b.status} /></header>
         {b.reviewNote && b.status !== 'approved' && <Note tone="warn"><b>What we told them</b><br />{b.reviewNote}</Note>}
         {b.missing.length > 0 && !['draft', 'closed'].includes(b.status) && <Note tone="warn"><b>Something is missing</b><br />This business no longer has {b.missing.map((m) => STEP[m]).join(', ')}.</Note>}
-        {b.totals.bookings > 0 && <div className="tiles four">{([['Bookings', b.totals.bookings], ['Finished', b.totals.finished], ['Cancelled', b.totals.cancelled], ['People in the team', b.totals.team]] as const).map(([l, v]) => <div key={l} className="card tile"><p>{l}</p><strong>{v}</strong></div>)}</div>}
+        {b.totals.bookings > 0 && <Performance id={id} />}
         <div className="two">
           <section className="card pad"><h2>Details</h2><dl className="facts">
             <dt>Contact</dt><dd>{b.contactName || 'Removed'}</dd><dt>Phone</dt><dd>{b.phone ? <a href={`tel:${b.phone}`}>{phone(b.phone)}</a> : 'Removed'}</dd>
             <dt>Email</dt><dd>{b.email ? <a href={`mailto:${b.email}`}>{b.email}</a> : 'Not given'}</dd><dt>Registration number</dt><dd>{b.registrationNumber ?? 'Not given'}</dd>
-            {b.owner && <><dt>Account owner</dt><dd>{b.owner.name ?? 'No name'}{b.owner.phone && `, ${phone(b.owner.phone)}`}</dd></>}<dt>About</dt><dd>{b.description ?? 'Not given'}</dd></dl></section>
+            {b.owner && <><dt>Account owner</dt><dd>{b.owner.name ?? 'No name'}{b.owner.phone && `, ${phone(b.owner.phone)}`}</dd></>}<dt>People in the team</dt><dd>{b.totals.team}</dd><dt>All bookings</dt><dd>{b.totals.bookings}</dd><dt>About</dt><dd>{b.description ?? 'Not given'}</dd></dl></section>
           <Services b={b} />
         </div>
         {b.locations.map((l) => <Place key={l.id} l={l} />)}

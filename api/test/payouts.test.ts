@@ -140,3 +140,34 @@ test('deleting the owner removes the payout details', async () => {
   assert.equal((await api.call('POST', '/v1/me/delete', { code: api.lastCode(p.owner.phone) }, p.owner.token)).status, 204);
   assert.equal(await api.one('SELECT 1 FROM payout_accounts WHERE business_id = $1', [p.businessId]), undefined);
 });
+
+test("WashOut's own income is its commission and plans, and refunds or test money stay out", async () => {
+  const a = await start(KEY); await controls(a, { commissionPercent: 7.5, monthlyPlanKes: 2500 });
+  const person = async (role: string) => { const u = await a.signIn(); await a.pool.query('UPDATE users SET platform_role = $2 WHERE id = $1', [u.id, role]); return u; };
+  const finance = await person('finance'), support = await person('support'), get = (path: string, by = finance) => a.call('GET', `/v1/admin/${path}`, undefined, by.token);
+  const p = await shop(a); await setPayout(p, TILL, a);
+  const first = await pay(p, MON_8, a), second = await pay(p, MON_9, a);
+  for (const x of [first, second]) { Object.assign(bank.charges.get(x.r.body.reference), { status: 'success', fees: 525 }); await signed(a, KEY, x.r.body.reference); }
+  assert.equal((await a.call('POST', `/v1/business/${p.businessId}/plan`, { method: 'mpesa', phone: '0712345678', expectedKes: 2500 }, p.owner.token)).status, 201);
+  const bought = (await a.one('SELECT reference FROM plan_payments')).reference as string;
+  Object.assign(bank.charges.get(bought), { status: 'success', fees: 3750 }); await signed(a, KEY, bought);
+
+  let f = (await get('finance?days=7')).body;
+  assert.deepEqual([f.now.commissionCents, f.now.paidKes, f.now.payments, f.now.planKes, f.now.planFeeCents, f.now.incomeCents], [5250, 700, 2, 2500, 3750, 5250 + 250_000 - 3750]);
+  assert.equal(f.before.incomeCents, 0); assert.equal(f.days.length, 7);
+  assert.equal(f.days.reduce((n: number, d: any) => n + d.commissionCents + d.planCents, 0), f.now.incomeCents, 'the days add up to the total');
+  assert.deepEqual([f.top[0].id, f.top[0].paidKes, f.plans[0].id], [p.businessId, 700, p.businessId]);
+
+  await a.pool.query(`UPDATE payments SET status = 'refunded', refund_started_at = paid_at, refunded_at = paid_at WHERE reference = $1`, [second.r.body.reference]);
+  f = (await get('finance?days=7')).body;
+  assert.deepEqual([f.now.commissionCents, f.now.refundedKes, f.now.refunds, f.refunds[0].registration], [2625, 350, 1, second.booking.registration]);
+  await a.pool.query('UPDATE payments SET test = NOT test');
+  assert.equal((await get('finance?days=7')).body.now.payments, 0, 'test money is never mixed with real money');
+  await a.pool.query('UPDATE payments SET test = NOT test');
+  assert.equal((await get('finance?days=8')).status, 400);
+  assert.equal((await get('finance', support)).status, 403);
+
+  const perf = (by = finance) => get(`businesses/${p.businessId}/performance`, by).then((x) => x.body);
+  assert.deepEqual((await perf()).money, { paidKes: 350, commissionCents: 2625 });
+  assert.deepEqual([(await perf(support)).money, (await perf(support)).payoutReady], [null, true]);
+});

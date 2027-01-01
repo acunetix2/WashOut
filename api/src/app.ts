@@ -14,6 +14,7 @@ import { authRoutes } from './modules/auth.ts';
 import { bookingRoutes } from './modules/bookings.ts';
 import { adminRoutes } from './modules/admin.ts';
 import { adminOpsRoutes } from './modules/adminOps.ts';
+import { adminInsightRoutes } from './modules/adminInsight.ts';
 import { adminSystemRoutes } from './modules/adminSystem.ts';
 import { businessRoutes } from './modules/business.ts';
 import { businessBookingRoutes } from './modules/businessBookings.ts';
@@ -60,7 +61,7 @@ export function createApp(deps: Deps) {
     next();
   });
   app.use('/v1', paymentRoutes(deps), authRoutes(deps, auth), vehicleRoutes(deps), providerRoutes(deps), bookingRoutes(deps), reviewRoutes(deps), notificationRoutes(deps),
-    businessBookingRoutes(deps), businessRoutes(deps), payoutRoutes(deps, auth), adminRoutes(deps), adminOpsRoutes(deps), adminSystemRoutes(deps));
+    businessBookingRoutes(deps), businessRoutes(deps), payoutRoutes(deps, auth), adminRoutes(deps), adminOpsRoutes(deps), adminInsightRoutes(deps), adminSystemRoutes(deps));
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Not found.')));
 
   const onError: ErrorRequestHandler = (err, req, res, _next) => {

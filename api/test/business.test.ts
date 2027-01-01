@@ -202,3 +202,14 @@ test('a location shows several photos, the owner picks the cover, and removed on
   for (const x of [1, 2, 3, 4, 6, 7]) await call('DELETE', path(all[x]!.id), undefined, t);
   assert.equal((await call('DELETE', path(all[0]!.id), undefined, t)).body.error.code, 'LAST_PHOTO');
 });
+
+test('finding a booking: any day, by plate, reference, name or phone, and contacts stay hidden from the wash bay', async () => {
+  const p = await api.addProvider(), c = await api.customer(), owner = await api.addStaff(p.businessId, 'owner'), bay = await api.addStaff(p.businessId, 'wash_bay'), other = await api.addStaff((await api.addProvider()).businessId, 'owner');
+  await call('PUT', '/v1/me', { fullName: 'Zawadi Findme', acceptPrivacy: true }, c.token);
+  const k = (await api.book(c, p, MON_9)).body, plate = k.registration.replace(/\s/g, '').toLowerCase();
+  const find = async (q: string, who = owner) => (await call('GET', `/v1/business/${p.businessId}/find?q=${encodeURIComponent(q)}`, undefined, who.token)).body.items.map((x: any) => x.id);
+  for (const q of [plate, k.reference.toLowerCase(), 'zawadi', c.phone.replace('+254', '0')]) assert.deepEqual(await find(q), [k.id], q);
+  assert.deepEqual([await find('%%'), await find('zawadi', bay), await find(plate, bay), await find(plate, other)], [[], [], [k.id], []]);
+  const hours = (await call('GET', `/v1/business/${p.businessId}/reports?from=2027-01-04&to=2027-01-04`, undefined, owner.token)).body.hours;
+  assert.deepEqual(hours, [{ weekday: 1, hour: 9, count: 1 }]);
+});

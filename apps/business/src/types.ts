@@ -6,7 +6,7 @@ export type Step = 'location' | 'hours' | 'bays' | 'photo' | 'services';
 export interface Hours { weekday: number; opens: string; closes: string }
 export interface Bay { id: string; name: string; active: boolean }
 export interface Location {
-  id: string; name: string; area: string; address: string; lat: number; lng: number; active: boolean; photoUrl: string | null; photos: { id: string; url: string }[];
+  id: string; name: string; area: string; address: string; lat: number; lng: number; active: boolean; amenities: string[]; photoUrl: string | null; photos: { id: string; url: string }[];
   confirmationMode: 'instant' | 'manual'; slotIntervalMinutes: number; bookingWindowDays: number; cancelCutoffMinutes: number | null; rescheduleCutoffMinutes: number | null;
   hours: Hours[]; bays: Bay[];
 }
@@ -14,7 +14,7 @@ export interface Price { locationId: string; categoryId: string; priceKes: numbe
 export interface Service { id: string; kind: string; name: string; inclusions: string; durationMinutes: number; active: boolean; prices: Price[] }
 export interface Business {
   id: string; name: string; contactName: string; phone: string; email: string | null; description: string | null; registrationNumber: string | null;
-  status: BusinessStatus; reviewNote: string | null; lastReviewedAt: string | null; role: Role; can: Ability[]; missing: Step[]; locations: Location[]; services: Service[];
+  status: BusinessStatus; reviewNote: string | null; lastReviewedAt: string | null; role: Role; can: Ability[]; missing: Step[]; locations: Location[]; services: Service[]; loyalty: { every: number; maxKes: number } | null;
 }
 export type Decision = 'approved' | 'info_requested' | 'rejected' | 'suspended';
 export interface AdminList { items: { id: string; name: string; contactName: string; phone: string; area: string | null; submittedAt: string | null; createdAt: string }[]; counts: Partial<Record<BusinessStatus, number>> }
@@ -22,7 +22,7 @@ export interface AdminBusiness extends Omit<Business, 'role' | 'can'> { submitte
 export interface Mine { businesses: { id: string; name: string; status: BusinessStatus; role: Role }[]; invites: { id: string; role: Role; name: string }[] }
 export type Status = 'pending_confirmation' | 'confirmed' | 'vehicle_received' | 'waiting' | 'washing' | 'quality_inspection' | 'completed' | 'ready_for_collection' | 'collected' | 'cancelled';
 export interface Booking {
-  id: string; reference: string; source: 'app' | 'walk_in'; status: Status; startsAt: string; endsAt: string; totalKes: number; registration: string; vehicleLabel: string;
+  id: string; reference: string; source: 'app' | 'walk_in'; status: Status; startsAt: string; endsAt: string; totalKes: number; rewardKes: number; registration: string; vehicleLabel: string;
   categoryName: string; vehicleNotes: string | null; cancelReason: string | null; locationId: string; locationName: string; businessId: string; bayId: string; bayName: string;
   assignedStaffId: string | null; assignedTo: string | null; customerName: string | null; customerPhone: string | null;
   services: { serviceId: string; name: string; priceKes: number; durationMinutes: number }[];
@@ -35,6 +35,8 @@ export interface Report {
   from: string; to: string; appBookings: number; walkIns: number; completed: number; cancelled: number; onSite: number; valueKes: number;
   averageWashMinutes: number | null; customers: number; returning: number;
   days: { date: string; completed: number; valueKes: number }[]; services: { name: string; count: number; valueKes: number }[];
+  /** Vehicles booked to start in each hour of the week. Sunday is 0. */
+  hours: { weekday: number; hour: number; count: number }[];
 }
 
 export type PayoutKind = 'mpesa' | 'till' | 'bank';
@@ -48,15 +50,35 @@ export interface BusinessPayments {
   month: { yoursCents: number; paidKes: number; commissionCents: number; feeCents: number }; total: number; page: number; pageSize: number;
 }
 
+export interface Review {
+  id: string; stars: number; comment: string | null; reply: string | null; repliedAt: string | null; createdAt: string; name: string; reference: string;
+  locationName?: string; businessId?: string; businessName?: string; hiddenAt?: string | null;
+}
+/** counts[0] is how many gave 1 star. */
+export interface Reviews { items: Review[]; total: number; page: number; pageSize: number; counts: number[]; average: number | null }
+
 // WashOut admin
 export type PlatformRole = 'admin' | 'finance' | 'support';
-export type AdminAbility = 'overview' | 'businesses' | 'review' | 'customers' | 'suspend' | 'bookings' | 'cancel' | 'controls' | 'status' | 'team' | 'audit';
+export type AdminAbility = 'overview' | 'finance' | 'businesses' | 'review' | 'customers' | 'suspend' | 'bookings' | 'cancel' | 'reviews' | 'controls' | 'status' | 'team' | 'audit';
 export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface AdminNote { id: string; body: string; at: string; by: string | null }
 export interface AdminOverview {
   waiting: number; waitingSince: string | null; approved: number; customers: number; newCustomers: number; bookings: number; cancelled: number; walkIns: number; onSite: number;
   unconfirmed: number; missed: number; errors: number; days: { date: string; bookings: number }[];
 }
+export interface AdminLive {
+  feed: { id: string; at: string; what: 'booked' | 'moved' | 'vehicle_received' | 'collected' | 'cancelled'; bookingId: string; registration: string; startsAt: string; totalKes: number; source: 'app' | 'walk_in'; businessName: string }[];
+  watch: { id: string; name: string; area: string | null; reasons: string[] }[];
+}
+export interface AdminMoney { incomeCents: number; commissionCents: number; paidKes: number; payments: number; refundedKes: number; refunds: number; planKes: number; planFeeCents: number; plansSold: number; newCustomers: number; appBookings: number; washedKes: number }
+export interface AdminFinance {
+  from: string; to: string; payments: 'off' | 'test' | 'live'; now: AdminMoney; before: AdminMoney; days: { date: string; commissionCents: number; planCents: number }[];
+  top: { id: string; name: string; payments: number; paidKes: number; commissionCents: number }[]; plans: { id: string; name: string; endsAt: string }[];
+  refunds: { reference: string; amountKes: number; status: 'refunding' | 'refunded'; startedAt: string | null; problem: string | null; bookingId: string; registration: string; businessName: string }[];
+}
+interface AdminCount { bookings: number; finished: number; cancelled: number; missed: number; washedKes: number }
+export interface AdminPerformance { now: AdminCount; before: AdminCount; days: { date: string; bookings: number }[]; hours: { weekday: number; hour: number; count: number }[]; rating: number | null; reviews: number; payoutReady: boolean; planEndsAt: string | null; money: { paidKes: number; commissionCents: number } | null }
+export interface AdminFound { businesses: { id: string; name: string; status: BusinessStatus; area: string | null }[]; bookings: { id: string; reference: string; registration: string; status: Status; startsAt: string; businessName: string }[]; customers: { id: string; name: string | null; phone: string | null }[] }
 export interface AdminCustomerRow { id: string; name: string | null; phone: string | null; email: string | null; status: 'active' | 'suspended'; createdAt: string; bookings: number }
 export interface AdminCustomer extends Omit<AdminCustomerRow, 'bookings'> {
   platformRole: PlatformRole | null; vehicles: { id: string; registration: string; make: string; model: string; categoryName: string; removed: boolean }[]; recent: AdminBookingRow[];

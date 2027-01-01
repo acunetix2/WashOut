@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { get } from '../api.ts';
+import { BayTimeline, useNow } from '../bays.tsx';
 import { useBusiness } from '../business.tsx';
 import { actionLabel, actions, dayShort, isoDate, kes, plural, time, today } from '../format.ts';
 import type { Booking, Status } from '../types.ts';
@@ -43,8 +44,21 @@ function JobCard({ b, onOpen }: { b: Booking; onOpen: () => void }) {
   );
 }
 
+/** The five numbers a manager asks for first. */
+function Pulse({ items }: { items: Booking[] }) {
+  const { business, location } = useBusiness(), now = useNow(), t = today(), mine = items.filter((b) => isoDate(new Date(b.startsAt)) === t && b.status !== 'cancelled');
+  const done = mine.filter((b) => FILTERS.completed!.includes(b.status)), here = items.filter((b) => COLUMNS[1]!.has.includes(b.status)), next = mine.filter((b) => b.status === 'confirmed').sort((a, b) => a.startsAt.localeCompare(b.startsAt)).find((b) => Date.parse(b.startsAt) >= now);
+  const bays = (location ? [location] : business.locations.filter((l) => l.active)).flatMap((l) => l.bays.filter((b) => b.active)), busy = new Set(items.filter((b) => ['washing', 'quality_inspection'].includes(b.status)).map((b) => b.bayId));
+  const cells: [string, string, string][] = [
+    ['Washed today', String(done.length), `${kes(done.reduce((n, b) => n + b.totalKes, 0))} by your prices`], ['Still to come', String(mine.filter((b) => COLUMNS[0]!.has.includes(b.status)).length), next ? `Next at ${time(next.startsAt)}` : 'Nobody booked'],
+    ['At the car wash', String(here.length), `${here.filter((b) => b.status === 'washing').length} being washed`], ['Bays not washing', `${bays.filter((b) => !busy.has(b.id)).length} of ${bays.length}`, busy.size ? 'Right now' : 'All clear'],
+    ['Ready to collect', String(items.filter((b) => b.status === 'ready_for_collection').length), 'Waiting for their owner'],
+  ];
+  return <dl className="pulse">{cells.map(([l, v, n]) => <div key={l}><dt>{l}</dt><dd>{v}<small>{n}</small></dd></div>)}</dl>;
+}
+
 export function Today() {
-  const { can } = useBusiness(), t = today(), q = useBookings(t, true), sel = useOpen(), [adding, setAdding] = useState(false), [col, setCol] = useState('0');
+  const { can, business, location } = useBusiness(), t = today(), q = useBookings(t, true), sel = useOpen(), [adding, setAdding] = useState(false), [col, setCol] = useState('0');
   const items = q.data ?? [], finished = items.filter((b) => b.status === 'collected').length;
   const add = can('desk') && <Button icon={Plus} onClick={() => setAdding(true)}>Add walk-in</Button>;
   return (
@@ -53,6 +67,8 @@ export function Today() {
       <Load q={q}>{(items) => {
         const lists = COLUMNS.map((c) => items.filter((b) => c.has.includes(b.status)));
         return <>
+          <Pulse items={items} />
+          <BayTimeline locations={location ? [location] : business.locations.filter((l) => l.active)} bookings={items} onOpen={sel.open} />
           <div className="only-phone"><Tabs label="Show" value={col} onChange={setCol} options={COLUMNS.map((c, i) => [String(i), `${['Arriving', 'Here', 'Ready'][i]} ${lists[i]!.length}`])} /></div>
           <div className="board">{COLUMNS.map((c, i) => (
             <section key={c.title} className={String(i) === col ? 'on' : ''} aria-label={c.title}><h2><c.icon size={20} weight="fill" aria-hidden />{c.title}<span>{lists[i]!.length}</span></h2>
@@ -78,12 +94,13 @@ export function Bookings() {
         <label className="search"><MagnifyingGlass size={20} aria-hidden /><input type="search" placeholder="Plate or reference" aria-label="Find by plate or reference" value={find} onChange={(e) => setFind(e.target.value)} /></label></div>
       <Load q={q}>{(items) => {
         const list = items.filter((b) => (!FILTERS[filter] || FILTERS[filter].includes(b.status)) && (!word || b.registration.replace(/\s/g, '').includes(word) || b.reference.includes(word)));
-        return list.length ? (
+        return list.length ? (<>
+          <p className="count">{plural(list.length, 'booking')}<span>{kes(list.filter((b) => b.status !== 'cancelled').reduce((n, b) => n + b.totalKes, 0))}</span></p>
           <ul className={`list${q.isPlaceholderData ? ' stale' : ''}`}>{list.map((b) => (
             <li key={b.id}><button type="button" onClick={() => sel.open(b.id)}>
               <b className="t">{time(b.startsAt)}</b><span className="v"><b className="plate">{b.registration}</b><small>{b.vehicleLabel}</small></span>
               <span className="s">{b.services.map((s) => s.name).join(' + ')}<small>{[b.source === 'walk_in' ? 'Walk-in' : 'App', b.bayName, business.locations.length > 1 && b.locationName, can('desk') && b.customerName].filter(Boolean).join(' · ')}</small></span>
-              <Chip status={b.status} /><b className="k">{kes(b.totalKes)}</b></button></li>))}</ul>
+              <Chip status={b.status} /><b className="k">{kes(b.totalKes)}</b></button></li>))}</ul></>
         ) : <Empty icon={CalendarCheck} title={items.length ? 'Nothing matches' : 'No bookings on this day'}>{items.length ? 'Try another filter or plate.' : 'App bookings and walk-ins show up here.'}</Empty>;
       }}</Load>
       {sel.id && <BookingDrawer key={sel.id} id={sel.id} onClose={() => sel.open(null)} />}

@@ -328,7 +328,7 @@ export function businessRoutes(deps: Deps) {
     const base = `WITH k AS (SELECT k.*, (k.starts_at AT TIME ZONE 'Africa/Nairobi')::date AS day, k.status IN ('completed','ready_for_collection','collected') AS done
       FROM bookings k JOIN business_locations l ON l.id = k.location_id
       WHERE l.business_id = $1 AND (k.starts_at AT TIME ZONE 'Africa/Nairobi')::date BETWEEN $2 AND $3 AND ($4::uuid IS NULL OR l.id = $4))`;
-    const [totals, days, services, times, repeat] = await Promise.all([
+    const [totals, days, services, times, repeat, hours] = await Promise.all([
       deps.pool.query(`${base} SELECT count(*) FILTER (WHERE source='app')::int AS "appBookings", count(*) FILTER (WHERE source='walk_in')::int AS "walkIns",
         count(*) FILTER (WHERE done)::int AS completed, count(*) FILTER (WHERE status='cancelled')::int AS cancelled,
         count(*) FILTER (WHERE status IN ('vehicle_received','waiting','washing','quality_inspection','completed','ready_for_collection'))::int AS "onSite",
@@ -340,8 +340,9 @@ export function businessRoutes(deps: Deps) {
         JOIN LATERAL (SELECT min(created_at) AS at FROM booking_events WHERE booking_id = k.id AND to_status = 'washing') e1 ON e1.at IS NOT NULL
         JOIN LATERAL (SELECT max(created_at) AS at FROM booking_events WHERE booking_id = k.id AND to_status = 'completed') e2 ON e2.at IS NOT NULL WHERE k.done`, args),
       deps.pool.query(`${base} SELECT count(*)::int AS customers, count(*) FILTER (WHERE n > 1)::int AS returning FROM (SELECT customer_id, count(*) AS n FROM k WHERE done AND customer_id IS NOT NULL GROUP BY 1) c`, args),
+      deps.pool.query(`${base} SELECT extract(dow FROM t)::int AS weekday, extract(hour FROM t)::int AS hour, count(*)::int AS count FROM (SELECT starts_at AT TIME ZONE 'Africa/Nairobi' AS t FROM k WHERE status <> 'cancelled') x GROUP BY 1, 2 ORDER BY 1, 2`, args),
     ]);
-    res.json({ from: q.from, to: q.to, ...totals.rows[0], averageWashMinutes: times.rows[0].minutes, ...repeat.rows[0], days: days.rows, services: services.rows });
+    res.json({ from: q.from, to: q.to, ...totals.rows[0], averageWashMinutes: times.rows[0].minutes, ...repeat.rows[0], days: days.rows, services: services.rows, hours: hours.rows });
   });
   return r;
 }

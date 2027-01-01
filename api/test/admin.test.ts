@@ -13,11 +13,11 @@ const admin = await staff('admin'), finance = await staff('finance', 'Fatma'), s
 const last = (action: string) => api.one('SELECT * FROM audit_logs WHERE action = $1 ORDER BY id DESC LIMIT 1', [action]);
 
 test('each role reaches only its own pages, and outsiders are told nothing', async () => {
-  const outsider = await api.signIn(), pages = ['overview', 'businesses', 'customers', 'bookings', 'controls', 'status', 'team', 'audit'];
+  const outsider = await api.signIn(), pages = ['overview', 'businesses', 'customers', 'bookings', 'controls', 'status', 'team', 'audit', 'finance'];
   const open = async (u: { token: string }) => (await Promise.all(pages.map(async (p) => [p, (await get(`/v1/admin/${p}`, u.token)).status] as const))).filter(([, s]) => s === 200).map(([p]) => p);
   for (const p of pages) assert.equal((await get(`/v1/admin/${p}`, outsider.token)).status, 404, p);
   assert.deepEqual(await open(admin), pages);
-  assert.deepEqual(await open(finance), ['overview', 'businesses', 'bookings', 'audit']);
+  assert.deepEqual(await open(finance), ['overview', 'businesses', 'bookings', 'audit', 'finance']);
   assert.deepEqual(await open(support), ['overview', 'businesses', 'customers', 'bookings', 'status']);
   assert.equal((await get('/v1/admin/customers', finance.token)).status, 403);
   const p = await api.addProvider({ status: 'submitted' });
@@ -128,4 +128,24 @@ test('the overview counts today, and private notes stay with the team', async ()
   assert.equal((await api.call('POST', url, { body: 'Called, waiting for the permit' }, owner.token)).status, 404);
   assert.equal((await api.call('POST', url, { body: 'Called, waiting for the permit' }, support.token)).body.items[0].by, 'Sam');
   assert.ok(!JSON.stringify((await get(`/v1/business/${p.businessId}`, owner.token)).body).includes('permit'));
+});
+
+test('the team sees what is happening, which car washes need a call, and can search everything they may open', async () => {
+  const p = await api.addProvider({ name: 'Quiet Corner Wash' }), c = await api.customer(); await api.call('PUT', '/v1/me', { fullName: 'Zawadi Muthoni', acceptPrivacy: true }, c.token);
+  const k = (await api.book(c, p, MON_9)).body, live = async () => (await get('/v1/admin/live', finance.token)).body;
+  const seen = (await live()).feed[0];
+  assert.deepEqual([seen.what, seen.bookingId, seen.businessName], ['booked', k.id, 'Quiet Corner Wash']);
+  assert.ok(!JSON.stringify(await live()).includes('Zawadi'), 'no customer names in the feed');
+  assert.ok(!(await live()).watch.some((w: any) => w.id === p.businessId));
+  await api.pool.query(`UPDATE bookings SET starts_at = starts_at - interval '2 days', ends_at = ends_at - interval '2 days' WHERE id = $1`, [k.id]);
+  assert.deepEqual((await live()).watch.find((w: any) => w.id === p.businessId).reasons, ['1 booked car never marked as received']);
+
+  const find = async (q: string, by = support) => (await get(`/v1/admin/find?q=${encodeURIComponent(q)}`, by.token)).body;
+  assert.deepEqual((await find('quiet corner')).businesses.map((b: any) => b.id), [p.businessId]);
+  assert.deepEqual((await find(k.registration.replace(' ', '').toLowerCase())).bookings.map((b: any) => b.id), [k.id]);
+  assert.deepEqual((await find('zawadi')).customers.map((x: any) => x.id), [c.id]);
+  assert.deepEqual((await find('zawadi', finance)).customers, [], 'finance cannot look up customers');
+  assert.equal((await get('/v1/admin/find?q=quiet', c.token)).status, 404);
+  const perf = (await get(`/v1/admin/businesses/${p.businessId}/performance`, support.token)).body;
+  assert.deepEqual([perf.now.missed, perf.now.bookings, perf.days.length, perf.hours.length], [1, 1, 30, 1]);
 });

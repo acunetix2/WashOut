@@ -133,7 +133,7 @@ export function Team() {
 
 // Audit log
 const ACTION: Record<string, string> = {
-  'booking.cancelled': 'Cancelled a booking', 'business.created': 'Registered a business', 'business.submitted': 'Sent a business for review', 'business.approved': 'Approved a business', 'business.info_requested': 'Asked a business for more information', 'business.rejected': 'Did not approve a business', 'business.suspended': 'Suspended a business', 'business.closed': 'Closed a business', 'business.payout_changed': 'Changed payout details',
+  'booking.cancelled': 'Cancelled a booking', 'business.created': 'Registered a business', 'business.submitted': 'Sent a business for review', 'business.approved': 'Approved a business', 'business.info_requested': 'Asked a business for more information', 'business.rejected': 'Did not approve a business', 'business.suspended': 'Suspended a business', 'business.closed': 'Closed a business', 'business.payout_changed': 'Changed payout details', 'business.loyalty_changed': 'Changed the loyalty card', 'review.hidden': 'Hid a review', 'review.restored': 'Showed a review again',
   'controls.changed': 'Changed controls', 'staff.invited': 'Invited a worker', 'staff.joined': 'Joined a car wash', 'staff.removed': 'Removed a worker', 'staff.role_changed': "Changed a worker's role", 'user.deleted': 'Deleted an account', 'user.suspended': 'Suspended a customer', 'user.restored': 'Restored a customer', 'user.role_changed': 'Changed a WashOut role', 'user.admin_added': 'Made someone an admin', 'user.admin_removed': 'Removed an admin',
   'vehicle_type.added': 'Added a vehicle type', 'vehicle_type.changed': 'Changed a vehicle type',
 };
@@ -144,6 +144,7 @@ function changes(a: AdminAudit): string[] {
   if (!d) return [];
   if (a.action === 'controls.changed') return Object.entries(d).map(([k, v]) => `${SETTING[k] ?? k}: ${say(v?.from)} to ${say(v?.to)}`);
   if (a.action === 'business.payout_changed') return [`Now ${d.to}, ending ${d.ending}`];
+  if (a.action === 'business.loyalty_changed') return [d.off ? 'Turned off' : `Free after ${d.every} washes, up to KES ${d.maxKes}`];
   if (a.action === 'user.role_changed') return [`${ROLE[d.from as PlatformRole]?.[0] ?? 'No role'} to ${ROLE[d.to as PlatformRole]?.[0] ?? 'no role'}`];
   if (a.action === 'vehicle_type.changed' && d.from && d.to) return [d.from.name !== d.to.name && `${d.from.name} to ${d.to.name}`, d.from.active !== d.to.active && (d.to.active ? 'Shown again' : 'Hidden')].filter((x) => !!x) as string[];
   return [];

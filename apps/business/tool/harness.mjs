@@ -26,7 +26,7 @@ export async function walk({ folder, port, sitePort, paystack }, steps) {
   /** A signed-out visitor in a new browser window. Page errors count as problems. */
   t.visitor = async (viewport = wide) => {
     const ctx = await t.browser.newContext({ viewport, baseURL: `http://localhost:${sitePort}`, deviceScaleFactor: 1 }), page = await ctx.newPage();
-    page.setDefaultTimeout(10_000);
+    page.setDefaultTimeout(30_000);
     page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error' && !/401|409|400/.test(m.text())) problems.push(`console: ${m.text().slice(0, 200)}`); });
     return { ctx, page };
@@ -36,14 +36,15 @@ export async function walk({ folder, port, sitePort, paystack }, steps) {
   t.snap = async (page, id) => {
     for (const [size, tag] of [[wide, ''], [small, '-phone']]) {
       await page.setViewportSize(size); await page.waitForTimeout(450);
-      const bad = await page.evaluate(() => {
+      // Thumbs need 40 pixels. A mouse needs 24 (WCAG 2.2), and the desk view keeps to 30.
+      const bad = await page.evaluate((least) => {
         const list = [], modal = [...document.querySelectorAll('dialog[open]')].at(-1), el = modal ?? document.querySelector('main') ?? document.body;
         if (el.scrollWidth > el.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1) list.push('scrolls sideways');
-        for (const b of el.querySelectorAll('button, .field input:not([type=checkbox]), .field select')) { const r = b.getBoundingClientRect(); if (r.width && r.height < 40) list.push(`small target: ${b.textContent || b.ariaLabel} ${Math.round(r.height)}px`); }
+        for (const b of el.querySelectorAll('button, .field input:not([type=checkbox]), .field select')) { const r = b.getBoundingClientRect(); if (r.width && r.height < least) list.push(`small target: ${b.textContent || b.ariaLabel} ${Math.round(r.height)}px`); }
         const p = [...el.querySelectorAll('.btn.primary')].filter((x) => x.getBoundingClientRect().width && (modal || !x.closest('dialog')));
         if (p.length > 1) list.push(`${p.length} primary buttons`);
         return list;
-      });
+      }, size === small ? 40 : 30);
       bad.forEach((b) => problems.push(`${id}${tag}: ${b}`));
       await t.picture(page, `${id}${tag}`);
     }

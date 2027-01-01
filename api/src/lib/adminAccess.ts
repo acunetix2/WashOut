@@ -8,6 +8,7 @@ export type PlatformRole = (typeof PLATFORM_ROLES)[number];
 /** What each kind of WashOut staff may do. The portal hides the rest; this list decides. */
 const CAN = {
   overview: ['admin', 'finance', 'support'],
+  finance: ['admin', 'finance'],
   businesses: ['admin', 'finance', 'support'],
   review: ['admin'],
   customers: ['admin', 'support'],

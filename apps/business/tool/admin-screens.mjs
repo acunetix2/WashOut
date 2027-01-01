@@ -1,7 +1,7 @@
 // Walks the WashOut team's pages in a real browser and saves a picture of each screen. Sample businesses and bookings go straight into the throwaway database.
 import { number, small, wait, walk } from './harness.mjs';
 
-await walk({ folder: 'admin', port: 4124, sitePort: 5198 }, async (t) => {
+await walk({ folder: 'admin', port: 4124, sitePort: 5198, paystack: true }, async (t) => {
   const { db, run, problems, call, signIn } = t, { page } = await t.visitor(), snap = (id) => t.snap(page, id);
   const one = async (sql, args) => (await db.query(sql, args)).rows[0];
   const click = (n, o = {}) => page.getByRole('button', { name: n, exact: true, ...o }).last().click(), heading = (n) => page.getByRole('heading', { name: n }).last().waitFor(), go = async (n, h = n) => { await page.locator('aside').getByRole('link', { name: n, exact: true }).click(); await heading(h); };
@@ -67,4 +67,16 @@ await walk({ folder: 'admin', port: 4124, sitePort: 5198 }, async (t) => {
 
   await go('Audit log'); await page.getByText('Upcoming bookings per customer: none to 3').waitFor(); await page.getByText('No role to Support').waitFor(); await snap('17-audit');
   await page.getByLabel('Show').selectOption('booking'); await page.getByText('Reason: The car wash has no water today').waitFor();
+
+  // Six busy weeks, paid in the app, so the money pages have something to show
+  await db.query(`INSERT INTO bookings SELECT (jsonb_populate_record(k, jsonb_build_object('id', gen_random_uuid(), 'reference', 'WO-T' || lpad((d * 10 + n)::text, 5, '0'), 'request_key', gen_random_uuid(), 'status', CASE WHEN n = 4 THEN 'cancelled' ELSE 'collected' END,
+      'starts_at', date_trunc('day', now()) - make_interval(days => d) + make_interval(hours => 5 + n * 2), 'ends_at', date_trunc('day', now()) - make_interval(days => d) + make_interval(hours => 5 + n * 2, mins => 30)))).*
+    FROM bookings k, generate_series(1, 45) d, generate_series(0, 4) n WHERE k.registration = 'KDK 482C' AND n <= 1 + (d * 7) % 4`);
+  await db.query(`INSERT INTO payments (reference, booking_id, customer_id, amount_kes, method, status, test, created_at, paid_at, commission_cents) SELECT 'sample-' || reference, id, customer_id, total_kes, 'mpesa', 'paid', true, starts_at, starts_at, total_kes * 5 FROM bookings WHERE reference LIKE 'WO-T%' AND status = 'collected'`);
+  await db.query(`UPDATE payments SET status = 'refunded', refund_started_at = paid_at, refunded_at = paid_at + interval '2 hours' WHERE id IN (SELECT id FROM payments ORDER BY paid_at DESC LIMIT 2)`);
+  const bossId = (await one('SELECT id FROM users WHERE phone = $1', [boss])).id;
+  for (const [name, d] of [['Lavington Hand Wash', 25], ['Thika Road Auto Spa', 4]]) { const x = await business(name, name.split(' ')[0], 'approved'); await db.query(`INSERT INTO plan_payments (reference, business_id, paid_by, amount_kes, method, status, test, fee_cents, created_at, paid_at, starts_at, ends_at) VALUES ($1, $2, $3, 2500, 'mpesa', 'paid', true, 3750, now() - make_interval(days => $4), now() - make_interval(days => $4), now() - make_interval(days => $4), now() + make_interval(days => 30 - $4))`, [`plan-${d}`, x.id, bossId, d]); }
+  await go('Finance'); await page.getByText('Payments are in test mode').waitFor(); await page.getByRole('cell', { name: 'Kilimani Shine' }).waitFor(); await page.locator('.bars button').last().hover(); await snap('18-finance'); await click('90 days'); await page.waitForURL('**/finance?days=90');
+  await go('Overview', 'Needs attention'); await page.getByText("WashOut's income, 30 days").waitFor(); await page.getByRole('heading', { name: 'Car washes to call' }).waitFor(); await page.locator('.feed li').first().waitFor(); await snap('19-overview-busy');
+  await page.keyboard.press('Control+k'); await page.getByRole('combobox').fill('kili'); await page.getByRole('option', { name: /Kilimani Shine/ }).waitFor(); await snap('20-search'); await page.keyboard.press('Enter'); await heading('Last 30 days'); await snap('21-business-busy');
 });

@@ -66,6 +66,16 @@ export function businessBookingRoutes(deps: Deps) {
          OR ($6 AND (k.starts_at AT TIME ZONE 'Africa/Nairobi')::date < $2 AND k.status NOT IN ('collected','cancelled')))
        ORDER BY k.starts_at, k.reference LIMIT 1000`, [q.date, q.to ?? q.date, q.businessId ?? null, q.locationId ?? null, q.open === 'true']) });
   });
+  /** Finds a booking on any day by number plate or reference, and for people who deal with customers, by name or phone. */
+  r.get('/business/:id/find', auth, async (req, res) => {
+    const { q } = z.object({ q: z.string().trim().min(2).max(60) }).parse(req.query), like = (v: string) => `%${v.replace(/[\\%_]/g, '\\$&')}%`;
+    // 0712 345 678 is stored as +254712345678.
+    const digits = q.replace(/[\s+-]/g, ''), number = /^\d{4,}$/.test(digits) ? digits.replace(/^0/, '') : null;
+    res.json({ items: await load(userOf(req).id,
+      `l.business_id = $2 AND (replace(k.registration, ' ', '') ILIKE $3 OR k.reference ILIKE $4
+         OR (me.role <> 'wash_bay' AND (coalesce(cp.full_name, k.walk_in_name) ILIKE $4 OR coalesce(cu.phone, k.walk_in_phone) LIKE $5)))
+       ORDER BY abs(extract(epoch FROM k.starts_at - $6::timestamptz)), k.reference LIMIT 8`, [idOf(req.params.id), like(q.replace(/\s/g, '')), like(q), number && like(number), deps.now()]) });
+  });
   r.get('/business/bookings/:id', auth, async (req, res) => { res.json(await one(userOf(req).id, idOf(req.params.id))); });
 
   r.post('/business/bookings/:id/status', auth, async (req, res) => {

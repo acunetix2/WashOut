@@ -70,7 +70,7 @@ await walk({ folder: 'business', port: 4123, sitePort: 5199 }, async (t) => {
     if (!slots.length) throw new Error('no free time left today; run this earlier in the day');
     booked.push(await call('POST', '/bookings', { providerId: locId, vehicleId: v.id, serviceIds: [sid], startsAt: slots[Math.min(1, slots.length - 1)].startsAt, expectedTotalKes: total, requestKey: randomUUID() }, t));
   }
-  await page.reload(); await page.getByText('KDL 123A').waitFor();
+  await page.reload(); await page.locator('.job', { hasText: 'KDL 123A' }).waitFor();
   const card = (p) => page.locator('.job', { hasText: p });
   await card('KDL 123A').getByRole('button', { name: 'Receive vehicle' }).click(); await card('KDL 123A').getByRole('button', { name: 'Start wash' }).click();
   await card('KDK 482C').getByRole('button', { name: 'Receive vehicle' }).click();
