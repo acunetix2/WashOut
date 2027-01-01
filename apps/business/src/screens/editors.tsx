@@ -1,9 +1,10 @@
-import { Camera, Crosshair, Drop, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
+import { Camera, Drop, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api.ts';
 import { useBusiness, useCategories } from '../business.tsx';
 import { DAYS, WEEK, duration, kes, plural } from '../format.ts';
-import type { Bay, Business, Hours, Location, Service } from '../types.ts';
+import { PlacePicker } from '../place.tsx';
+import type { Bay, Business, Hours, Location, Place, Position, Service } from '../types.ts';
 import { Button, Choices, Dialog, Empty, Field, IconButton, Load, Problem, Select, Switch, TextArea, useSave, useToast } from '../ui.tsx';
 
 const submit = (f: () => void) => (e: FormEvent) => { e.preventDefault(); f(); };
@@ -26,40 +27,30 @@ export function DetailsForm({ business, onSave, action = 'Save' }: { business?: 
   );
 }
 
-/** Reads a position from "-1.29, 36.78" or from a full Google Maps link. */
-export function readPosition(text: string): { lat: number; lng: number } | null {
-  const t = decodeURIComponent(text.replace(/%(?![\da-f]{2})/gi, '%25'));
-  const m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(t) ?? /[?&](?:q|ll|query|destination)=(?:loc:)?\s*(-?\d+\.\d+),\s*\+?(-?\d+\.\d+)/.exec(t) ?? /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(t) ?? /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(t);
-  return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null;
-}
-
 export function LocationForm({ loc, onDone, action = 'Save' }: { loc?: Location } & Done) {
-  const { business, save: put } = useBusiness(), save = useSave(), locate = useSave();
+  const { business, save: put } = useBusiness(), save = useSave();
   const [v, set] = useState({ name: loc?.name ?? '', area: loc?.area ?? '', address: loc?.address ?? '' });
-  const [pin, setPin] = useState(loc ? `${loc.lat}, ${loc.lng}` : '');
-  const at = readPosition(pin), on = (k: keyof typeof v) => (x: string) => set({ ...v, [k]: x });
-  const here = () => locate.run(() => new Promise<void>((ok, no) => {
-    if (!navigator.geolocation) return no(new ApiError(0, 'GPS', "This device can't share its location."));
-    navigator.geolocation.getCurrentPosition((p) => { setPin(`${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`); ok(); },
-      () => no(new ApiError(0, 'GPS', "We couldn't get your location. Allow it in your browser, or paste a Google Maps link.")), { enableHighAccuracy: true, timeout: 15_000 });
-  }));
+  const [at, setAt] = useState<Position | null>(loc ? { lat: loc.lat, lng: loc.lng } : null);
+  const [auto, setAuto] = useState({ area: '', address: '' }), on = (k: keyof typeof v) => (x: string) => set({ ...v, [k]: x });
+  // Fills what is empty or was filled by an earlier search. What the owner typed stays.
+  const pick = (p: Place) => {
+    setAt({ lat: p.lat, lng: p.lng });
+    const use = (k: 'area' | 'address') => (!v[k].trim() || v[k] === auto[k] ? p[k] || v[k] : v[k]), next = { area: use('area'), address: use('address') };
+    set({ ...v, ...next }); setAuto({ area: p.area, address: p.address });
+  };
   return (
     <form noValidate className="grid2" onSubmit={submit(() => save.run(async () => {
-      if (!at) throw new ApiError(400, 'INVALID_INPUT', '', { lat: 'Add the position of your car wash.' });
+      if (!at) throw new ApiError(400, 'INVALID_INPUT', '', { lat: 'Search for your car wash, or press the map to put the pin on it.' });
       const body = { ...v, ...at };
       if (loc) await put('PUT', `/business/locations/${loc.id}`, { ...rulesOf(loc), ...body });
       else await put('POST', `/business/${business.id}/locations`, body);
       onDone?.();
     }))}>
+      <div className="full"><PlacePicker at={at} onPick={pick} onMove={setAt} error={save.field('lat') ?? save.field('lng')} /></div>
       <Field label="Location name" value={v.name} onText={on('name')} maxLength={80} hint="Customers see this, such as the branch name" error={save.field('name')} />
       <Field label="Area" value={v.area} onText={on('area')} maxLength={60} hint="Such as Kilimani" error={save.field('area')} />
       <div className="full"><Field label="Address" value={v.address} onText={on('address')} maxLength={160} autoComplete="street-address" hint="Road, building and nearest landmark" error={save.field('address')} /></div>
-      <div className="full pin">
-        <Field label="Position on the map" value={pin} onText={setPin} error={save.field('lat') ?? save.field('lng') ?? (pin.trim() && !at ? 'Paste the full Google Maps link, or the two numbers it shows when you press and hold the place.' : null)}
-          hint={at ? <>Position set. <a target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${at.lat},${at.lng}`}>Check it on Google Maps</a></> : 'Paste a Google Maps link or coordinates'} />
-        <Button kind="outline" icon={Crosshair} busy={locate.busy} onClick={here}>I'm there now</Button>
-      </div>
-      <div className="full"><Problem>{locate.error?.message ?? save.message}</Problem><Button type="submit" busy={save.busy}>{action}</Button></div>
+      <div className="full"><Problem>{save.message}</Problem><Button type="submit" busy={save.busy}>{action}</Button></div>
     </form>
   );
 }

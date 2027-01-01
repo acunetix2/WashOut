@@ -138,7 +138,7 @@ ${all.length > 0 && html`<section class="wrap sec" style="padding-top:0">${rise(
 }
 
 export const OWNERS: [string, string][] = [
-  ['What does it cost to join?', 'Nothing. Listing your car wash and taking bookings is free. WashOut earns a small commission on washes customers pay for in the app, or you can choose a monthly plan and pay no commission.'],
+  ['What does it cost to join?', 'Nothing. Listing your car wash and taking bookings is free. On the Starter plan WashOut keeps 3% of washes customers pay for in the app. Growth costs KES 1,500 a month with 1% commission, and Pro costs KES 3,500 a month with none. Paystack charges its own fee for each payment.'],
   ['Do I pay commission on walk-ins?', 'No. Walk-ins and washes paid at your car wash carry no commission.'],
   ['When do I get my money?', "App payments go to your own M-Pesa, till or bank account through Paystack. WashOut does not hold your customers' money."],
   ['What do I need to get started?', 'Your location, opening hours, number of bays, a photo, and your services with prices. We check the details before customers can see you.'],
@@ -152,7 +152,7 @@ export const owners = (phone: string | null) => page({
 ${numbers([[0, 'KES', 'To join and list your car wash'], [0, '%', 'Commission on walk-ins and washes paid at your car wash'], [24, 'hours', 'Customers can book, even while you are closed']])}
 <section class="dark"><div class="wrap sec">${rise('h2', 'Every bay, all day, on one screen.')}<p class="lead">See what is washing, what is next and which bay is free.</p>${day}</div></section>
 <section class="wrap sec">${rise('h2', 'Less paper, fewer empty hours.')}<div class="facts"><div><h3>Bookings that fill gaps</h3><p>Customers see your free times and book them, even while you are closed.</p></div><div><h3>Walk-ins in seconds</h3><p>Type the plate, pick the service, and the next free bay is suggested.</p></div><div><h3>Money you can follow</h3><p>See payments, refunds, busy hours and your best services.</p></div><div><h3>Customers who return</h3><p>Collect reviews and offer a free wash after a number of visits.</p></div></div></section>
-<section class="app"><div class="wrap sec">${rise('h2', 'Two ways to pay. Joining is free.')}<div class="facts"><div><h3>Pay as you go</h3><p>A small commission on washes paid in the app. Nothing on walk-ins or washes paid at your car wash.</p></div><div><h3>Monthly plan</h3><p>One fixed price a month and no commission. Change between the two from the portal.</p></div></div><a class="btn" href="${JOIN}">Create your account</a></div></section>
+<section class="app"><div class="wrap sec">${rise('h2', 'Three plans. Joining is free.')}<div class="facts"><div><h3>Starter, free</h3><p>3% of washes paid in the app. A good start for a new car wash.</p></div><div><h3>Growth, KES 1,500 a month</h3><p>1% of washes paid in the app. For busy car washes.</p></div><div><h3>Pro, KES 3,500 a month</h3><p>No commission. For the busiest car washes and those with several branches.</p></div></div><p class="lead">Walk-ins and washes paid at your car wash never carry commission. Change your plan from the portal.</p><a class="btn" href="${JOIN}">Create your account</a></div></section>
 <section class="wrap sec">${rise('h2', 'Questions from owners')}${faq(OWNERS)}</section>`,
 });
 

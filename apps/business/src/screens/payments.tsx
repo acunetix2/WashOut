@@ -2,11 +2,11 @@ import { Bank, CheckCircle, Receipt } from '@phosphor-icons/react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { api, get } from '../api.ts';
+import { ApiError, api, get } from '../api.ts';
 import { useBusiness } from '../business.tsx';
 import { cents, dayLong, dayShort, kes, phone as showPhone, time } from '../format.ts';
 import { useSession } from '../session.tsx';
-import type { BusinessPayments, Money, PayoutKind, PlanPayment } from '../types.ts';
+import type { BusinessPayments, Money, PayoutKind, PlanName, PlanOffer, PlanPayment } from '../types.ts';
 import { Button, Choices, Dialog, Empty, Field, Load, Note, Problem, Select, Tabs, useSave, useToast } from '../ui.tsx';
 import { Pager } from './admin/parts.tsx';
 import { CodeForm } from './auth.tsx';
@@ -25,12 +25,12 @@ export function Payments() {
   return (
     <>
       <header className="page"><div><h1>Payments</h1><p>What customers paid in the app, and how you get it</p></div><Tabs label="Show" value={tab} onChange={go} options={Object.entries(TABS) as [Tab, string][]} /></header>
-      <Load q={q}>{(m) => <>
+      <Load q={q}>{(m) => { const ending = m.planEndsAt && m.offers.length > 0 && Date.parse(m.planEndsAt) - Date.now() < 7 * DAY ? m.planEndsAt : null; return <>
         {!m.connected ? <Note>Paying in the app isn't open yet. You can carry on as usual.</Note> : m.test && <Note>Practice mode. No real money moves yet.</Note>}
         {m.connected && !m.payout && tab !== 'payout' && <Note tone="warn"><b>Tell us where to pay you</b><br />Customers can't pay you in the app until you add your payout details. <button type="button" className="link" onClick={() => go('payout')}>Add payout details</button></Note>}
-        {m.planEndsAt && m.canRenew && Date.parse(m.planEndsAt) - Date.now() < 7 * DAY && m.monthlyPlanKes && tab !== 'plan' && <Note tone="warn"><b>Your monthly plan ends on {dayLong(m.planEndsAt)}</b><br />After that you pay {m.commissionPercent}% on each wash paid in the app. <button type="button" className="link" onClick={() => go('plan')}>Renew</button></Note>}
+        {m.plan && ending && tab !== 'plan' && <Note tone="warn"><b>Your {PLAN[m.plan.next ?? m.plan.plan]} plan ends on {dayLong(ending)}</b><br />After that you pay {m.commissionPercent}% on each wash paid in the app. <button type="button" className="link" onClick={() => go('plan')}>Renew</button></Note>}
         {tab === 'payments' ? <List /> : tab === 'payout' ? <Payout m={m} /> : <Plan m={m} />}
-      </>}</Load>
+      </>; }}</Load>
     </>
   );
 }
@@ -89,38 +89,52 @@ function PayoutDialog({ m, onClose }: { m: Money; onClose: () => void }) {
   );
 }
 
+const PLAN: Record<PlanName, string> = { growth: 'Growth', pro: 'Pro' };
+/** The monthly app income from which the second choice costs less than the first, rounded up to a figure people can use. */
+const better = (extraKes: number, percentSaved: number) => (extraKes > 0 && percentSaved > 0 ? Math.ceil(extraKes / (percentSaved / 100) / 1000) * 1000 : null);
 function Plan({ m }: { m: Money }) {
-  const { can } = useBusiness(), [open, setOpen] = useState(false), owner = can('money'), monthly = !!m.planEndsAt, waiting = m.plans.find((p) => p.status === 'waiting'), last = m.plans[0];
-  const pays = m.commissionPercent > 0 && m.monthlyPlanKes ? Math.ceil(m.monthlyPlanKes / (m.commissionPercent / 100) / 100) * 100 : null;
-  return (
-    <div className="account">
+  const { can } = useBusiness(), [open, setOpen] = useState<PlanName | null>(null), owner = can('money'), now = m.plan, waiting = m.plans.find((p) => p.status === 'waiting'), last = m.plans[0];
+  const growth = m.offers.find((o) => o.plan === 'growth'), buying = m.offers.find((o) => o.plan === open);
+  const card = (o: PlanOffer) => {
+    const mine = now?.plan === o.plan, percent = mine ? now.percent : o.percent, base = o.plan === 'pro' && growth ? growth : { priceKes: 0, percent: m.commissionPercent }, from = better(o.priceKes - base.priceKes, base.percent - o.percent);
+    return <section key={o.plan} className={`card pad${mine ? ' on' : ''}`}><header><h2>{PLAN[o.plan]}</h2>{mine && <Yours />}</header>
+      <p className="price"><strong>{kes(o.priceKes)}</strong> a month</p>
+      <ul className="dots"><li>{percent ? `${percent}% of each wash paid in the app` : 'No commission on any wash'}</li>{from && <li>Costs less than {o.plan === 'pro' && growth ? 'Growth' : 'Starter'} once customers pay you more than {kes(from)} a month in the app</li>}<li>You pay each month yourself. Nothing is taken automatically</li></ul>
+      {mine && <p><b>Paid until {dayLong(now.endsAt)}</b>{now.next && <><br />Then you move to {PLAN[now.next]}</>}</p>}
+      {owner && !waiting && (o.open ? <div className="row"><Button kind={!mine && (o.plan === 'pro' ? now || !growth : !now) ? undefined : 'outline'} onClick={() => setOpen(o.plan)}>{mine ? 'Pay for the next month' : now ? `Move to ${PLAN[o.plan]}` : `Choose ${PLAN[o.plan]}`}</Button></div> : <p className="muted">{mine ? 'You can renew in the last 30 days.' : `You can change to this in the last 30 days of ${PLAN[now?.next ?? now!.plan]}.`}</p>)}
+    </section>;
+  };
+  return (<>
+    <div className="stack">
       {waiting && <Waiting p={waiting} />}
-      {!waiting && last?.status === 'failed' && <Problem>Your last payment for the monthly plan didn't go through. You weren't moved to the plan.</Problem>}
+      {!waiting && last?.status === 'failed' && <Problem>{`Your last payment for the ${PLAN[last.plan]} plan didn't go through, so nothing changed.`}</Problem>}
       <div className="plans">
-        <section className={`card pad${monthly ? '' : ' on'}`}><header><h2>Pay as you go</h2>{!monthly && <span className="chip good"><CheckCircle size={16} weight="fill" aria-hidden />Your plan</span>}</header>
-          <p className="price"><strong>{m.commissionPercent}%</strong> of each wash paid in the app</p>
-          <ul className="dots"><li>Nothing to pay in a quiet month</li><li>No commission on walk-ins or washes paid at your car wash</li></ul>
-          {monthly && <p className="muted">You go back to this when your monthly plan ends.</p>}</section>
-        {(m.monthlyPlanKes || monthly) && <section className={`card pad${monthly ? ' on' : ''}`}><header><h2>Monthly plan</h2>{monthly && <span className="chip good"><CheckCircle size={16} weight="fill" aria-hidden />Your plan</span>}</header>
-          {m.monthlyPlanKes && <p className="price"><strong>{kes(m.monthlyPlanKes)}</strong> a month</p>}
-          <ul className="dots"><li>No commission on any wash</li>{pays && <li>Costs less if customers pay you more than {kes(pays)} a month in the app</li>}<li>You pay each month yourself. Nothing is taken automatically</li></ul>
-          {monthly && <p><b>Paid until {dayLong(m.planEndsAt!)}</b></p>}
-          {owner && m.monthlyPlanKes && !waiting && (m.canRenew ? <div className="row"><Button onClick={() => setOpen(true)}>{monthly ? 'Pay for the next month' : 'Choose monthly plan'}</Button></div> : <p className="muted">You can renew in the last 30 days.</p>)}
-          {!owner && <p className="muted">Only the owner can change the plan.</p>}</section>}
+        <section className={`card pad${now ? '' : ' on'}`}><header><h2>Starter</h2>{!now && <Yours />}</header>
+          <p className="price"><strong>Free</strong></p>
+          <ul className="dots"><li>{m.commissionPercent}% of each wash paid in the app</li><li>Nothing to pay in a quiet month</li><li>No commission on walk-ins or washes paid at your car wash</li></ul>
+          {now && <p className="muted">You go back to this when your paid months end.</p>}</section>
+        {m.offers.map(card)}
       </div>
-      <p className="muted">Paystack's own fee is separate and applies on both plans.</p>
-      {m.plans.some((p) => p.status === 'paid') && <section className="card pad"><h2>Plan payments</h2><ul className="events">{m.plans.filter((p) => p.status === 'paid').map((p) => <li key={p.id}><div><b>{kes(p.amountKes)}</b><small className="block">{dayShort(p.startsAt!)} to {dayShort(p.endsAt!)} · {p.reference}</small></div><time dateTime={p.paidAt!}>{dayShort(p.paidAt!)}</time></li>)}</ul></section>}
-      {open && <PlanDialog price={m.monthlyPlanKes!} onClose={() => setOpen(false)} />}
+      <p className="muted">Paystack's own fee is separate and applies on every plan.{!owner && ' Only the owner can change the plan.'}</p>
+      {m.plans.some((p) => p.status === 'paid') && <section className="card pad"><h2>Plan payments</h2><ul className="events">{m.plans.filter((p) => p.status === 'paid').map((p) => <li key={p.id}><div><b>{PLAN[p.plan]}, {kes(p.amountKes)}</b><small className="block">{dayShort(p.startsAt!)} to {dayShort(p.endsAt!)} · {p.reference}</small></div><time dateTime={p.paidAt!}>{dayShort(p.paidAt!)}</time></li>)}</ul></section>}
     </div>
-  );
+    {buying && <PlanDialog o={buying} onClose={() => setOpen(null)} />}
+  </>);
 }
+const Yours = () => <span className="chip good"><CheckCircle size={16} weight="fill" aria-hidden />Your plan</span>;
 const Waiting = ({ p }: { p: PlanPayment }) => <Note>{p.method === 'mpesa' ? <><b>Check your phone</b><br />Enter your M-Pesa PIN{p.phone && ` on ${showPhone(p.phone)}`} to pay {kes(p.amountKes)}. This page updates by itself.</>
   : <><b>Finish your card payment</b><br />The card page opens in a new tab. This page updates by itself.<br /><a href={p.checkoutUrl ?? '#'} target="_blank" rel="noreferrer">Open the card page</a></>}</Note>;
-function PlanDialog({ price, onClose }: { price: number; onClose: () => void }) {
+function PlanDialog({ o, onClose }: { o: PlanOffer; onClose: () => void }) {
   const { business } = useBusiness(), { me } = useSession(), cache = useQueryClient(), save = useSave(), [method, setMethod] = useState<'mpesa' | 'card'>('mpesa'), [phone, setPhone] = useState(showPhone(me?.phone ?? '').replace(/^\+254/, '0'));
+  const price = o.payKes, off = o.priceKes - price;
+  const pay = async () => {
+    try { cache.setQueryData(['money', business.id], await api('POST', `/business/${business.id}/plan`, { plan: o.plan, method, ...(method === 'mpesa' && { phone }), expectedKes: price })); onClose(); }
+    catch (e) { if (e instanceof ApiError && e.code === 'PRICE_CHANGED') await cache.invalidateQueries({ queryKey: ['money', business.id] }); throw e; }
+  };
   return (
-    <Dialog title="Monthly plan" sub={`${kes(price)} for one month without commission`} onClose={onClose} footer={<><Problem>{save.message}</Problem>
-      <Button wide busy={save.busy} disabled={method === 'mpesa' && !phone.trim()} onClick={() => save.run(async () => { cache.setQueryData(['money', business.id], await api('POST', `/business/${business.id}/plan`, { method, ...(method === 'mpesa' && { phone }), expectedKes: price })); onClose(); })}>Pay {kes(price)}</Button></>}>
+    <Dialog title={`${PLAN[o.plan]} plan`} sub={`${kes(price)} for one month, ${o.startsAt ? `starting ${dayLong(o.startsAt)}` : 'starting as soon as you pay'}`} onClose={onClose} footer={<><Problem>{save.message}</Problem>
+      <Button wide busy={save.busy} disabled={method === 'mpesa' && !phone.trim()} onClick={() => save.run(pay)}>Pay {kes(price)}</Button></>}>
+      {off > 0 && <Note>{kes(o.priceKes)} less {kes(off)} for the days of Growth you haven't used.</Note>}
       <Choices legend="Pay with" value={method} onChange={setMethod} options={[{ value: 'mpesa', label: 'M-Pesa', note: 'Approve on your phone' }, { value: 'card', label: 'Card', note: "On Paystack's secure page" }]} />
       {method === 'mpesa' && <Field label="M-Pesa number" type="tel" value={phone} onText={setPhone} error={save.field('phone')} autoComplete="tel" />}
     </Dialog>

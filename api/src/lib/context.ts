@@ -17,6 +17,8 @@ export interface Deps {
   google?: { clientIds: string[]; verifyIdToken?: (token: string) => Promise<boolean> };
   /** Paystack. Paying in the app is off when missing. */
   payments?: PaymentGateway;
+  /** Tests: answers place searches without the internet. */
+  fetchPlaces?: typeof fetch;
   now: () => Date;
   authSecret: string;
   supportPhone?: string;

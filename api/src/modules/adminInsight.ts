@@ -85,7 +85,7 @@ export function adminInsightRoutes(deps: Deps) {
       deps.pool.query(`SELECT p.reference, p.amount_kes AS "amountKes", p.status, p.refund_started_at AS "startedAt", p.refund_problem AS problem, k.id AS "bookingId", k.registration, b.name AS "businessName"
         FROM payments p JOIN bookings k ON k.id = p.booking_id JOIN business_locations l ON l.id = k.location_id JOIN businesses b ON b.id = l.business_id
         WHERE p.test = $1 AND p.status IN ('refunding','refunded') ORDER BY (p.status = 'refunding') DESC, p.refund_started_at DESC NULLS LAST LIMIT 10`, [test]),
-      deps.pool.query(`SELECT b.id, b.name, max(p.ends_at) AS "endsAt" FROM plan_payments p JOIN businesses b ON b.id = p.business_id WHERE p.test = $1 AND p.status = 'paid' AND p.ends_at > $2 GROUP BY b.id ORDER BY 3`, [test, deps.now()]),
+      deps.pool.query(`SELECT b.id, b.name, (array_agg(p.plan ORDER BY p.starts_at, p.ends_at))[1] AS plan, max(p.ends_at) AS "endsAt" FROM plan_payments p JOIN businesses b ON b.id = p.business_id WHERE p.test = $1 AND p.status = 'paid' AND p.ends_at > $2 GROUP BY b.id ORDER BY 3`, [test, deps.now()]),
     ]);
     res.json({ from, to, payments: !deps.payments ? 'off' : test ? 'test' : 'live', now, before, days: byDay.rows, top: top.rows, refunds: refunds.rows, plans: plans.rows });
   });
@@ -103,11 +103,11 @@ export function adminInsightRoutes(deps: Deps) {
       deps.pool.query(`SELECT extract(dow FROM t)::int AS weekday, extract(hour FROM t)::int AS hour, count(*)::int AS count FROM (SELECT k.starts_at AT TIME ZONE 'Africa/Nairobi' AS t FROM ${k} WHERE k.status <> 'cancelled' AND ${day} BETWEEN $2 AND $3) x GROUP BY 1, 2 ORDER BY 1, 2`, [id, from, to]),
       deps.pool.query(`SELECT avg(v.stars)::float8 AS rating, count(*)::int AS reviews FROM reviews v JOIN business_locations l ON l.id = v.location_id WHERE l.business_id = $1 AND v.hidden_at IS NULL`, [id]),
       deps.pool.query('SELECT 1 FROM payout_accounts WHERE business_id = $1 AND test = $2', [id, test]),
-      deps.pool.query(`SELECT max(ends_at) AS ends FROM plan_payments WHERE business_id = $1 AND test = $2 AND status = 'paid' AND ends_at > $3`, [id, test, deps.now()]),
+      deps.pool.query(`SELECT (array_agg(plan ORDER BY starts_at, ends_at))[1] AS plan, max(ends_at) AS ends FROM plan_payments WHERE business_id = $1 AND test = $2 AND status = 'paid' AND ends_at > $3`, [id, test, deps.now()]),
       deps.pool.query(`SELECT coalesce(sum(p.amount_kes), 0)::float8 AS "paidKes", coalesce(sum(p.commission_cents), 0)::float8 AS "commissionCents" FROM payments p JOIN ${k} ON k.id = p.booking_id WHERE p.test = $4 AND p.status = 'paid' AND ${local('p.paid_at')} BETWEEN $2 AND $3`, [id, from, to, test]),
     ]);
     const sees = adminAbilities(userOf(req).platformRole).includes('finance');
-    res.json({ now, before, days: byDay.rows, hours: hours.rows, ...rating.rows[0], payoutReady: !!payout.rowCount, planEndsAt: plan.rows[0].ends, money: sees ? paid.rows[0] : null });
+    res.json({ now, before, days: byDay.rows, hours: hours.rows, ...rating.rows[0], payoutReady: !!payout.rowCount, plan: plan.rows[0].plan, planEndsAt: plan.rows[0].ends, money: sees ? paid.rows[0] : null });
   });
 
   /** One search for the whole platform. Customers are left out for roles that may not open them. */

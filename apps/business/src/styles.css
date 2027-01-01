@@ -215,3 +215,9 @@ main#main { display: flex; flex-direction: column; } main#main > * { flex: none;
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 16px; width: 100%; } .shots li:first-child { grid-column: 1/-1; } .shots li:not(:first-child) img { aspect-ratio: 4/3; } .shots li:first-child img { max-height: 420px; }
 .shots li > div { display: flex; align-items: center; justify-content: space-between; min-height: 48px; } .shots li > div .btn { margin-left: -12px; }
 .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; } .thumbs a { display: block; } .thumbs img { display: block; width: 100%; aspect-ratio: 1; border-radius: 8px; object-fit: cover; }
+/* Finding a place and moving the pin */
+.finder { display: grid; gap: 12px; } .finder .box { position: relative; } .finder .row { margin: 0; } .finder a.btn { text-decoration: none; } .map summary { min-height: 0; padding: 0; } .map { height: 300px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); font: inherit; }
+.found { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; max-height: 340px; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--color-card); box-shadow: 0 16px 40px rgb(0 20 59 / .16); }
+.found li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; border-radius: 8px; cursor: pointer; } .found li[aria-selected=true] { background: var(--hover); } .found svg { flex: none; } .found div { min-width: 0; } .found b, .found small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .found .from { min-height: 28px; font-size: var(--font-label); cursor: default; }
+.map .maplibregl-ctrl-group button { width: 40px; height: 40px; }
+@media (max-width: 820px) { .map { height: 260px; } }

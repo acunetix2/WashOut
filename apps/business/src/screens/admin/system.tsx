@@ -31,7 +31,7 @@ export function Controls() {
         {!ask && !type && <Problem>{save.message}</Problem>}
         <section className="card pad"><h2>What is open</h2><div className="flags">{FLAGS.map((f) => <div key={f.key}><Switch label={<><b>{f.label}</b><small>{f.key === 'paymentsOpen' ? PAY_NOTE[d.payments] : f.note}</small></>} on={d.settings[f.key]} disabled={save.busy || (f.key === 'paymentsOpen' && d.payments === 'off' && !d.settings.paymentsOpen)} onChange={(on) => { save.setError(null); if (on === f.safe) put({ [f.key]: on }, on ? `${f.label}: on` : `${f.label}: off`); else setAsk(f); }} /></div>)}</div></section>
         <Rules key={JSON.stringify(d.settings)} d={d} />
-        <Charges key={`${d.settings.commissionPercent} ${d.settings.monthlyPlanKes}`} d={d} />
+        <Charges key={`${d.settings.commissionPercent} ${d.settings.growthPlanKes} ${d.settings.growthPercent} ${d.settings.proPlanKes}`} d={d} />
         <section className="card pad"><h2>Vehicle types</h2><p>Car washes set a price for each type. A hidden type can't be chosen for new vehicles.</p>
           <ul className="events">{d.vehicleTypes.map((t) => <li key={t.id} className="mid"><div><b>{t.name}</b><small className="block">{plural(t.vehicles, 'vehicle')}{!t.active && ' · hidden'}</small></div><Button kind="text" aria-label={`Edit ${t.name}`} onClick={() => { save.setError(null); setType(t); }}>Edit</Button></li>)}</ul>
           <div className="row"><Button kind="outline" icon={Plus} onClick={() => { save.setError(null); setType({ id: null, name: '', active: true }); }}>Add vehicle type</Button></div></section>
@@ -44,12 +44,16 @@ export function Controls() {
   );
 }
 function Charges({ d }: { d: AdminControls }) {
-  const s = d.settings, [v, set] = useState({ percent: String(s.commissionPercent), monthly: s.monthlyPlanKes?.toString() ?? '' }), cache = useQueryClient(), save = useSave(), toast = useToast();
+  const s = d.settings, [v, set] = useState({ starter: String(s.commissionPercent), growth: s.growthPlanKes?.toString() ?? '', growthPercent: String(s.growthPercent), pro: s.proPlanKes?.toString() ?? '' }), cache = useQueryClient(), save = useSave(), toast = useToast();
+  const number = (x: string) => (x === '' ? null : Number(x)), percent = (x: string) => x.replace(/[^\d.]/g, '').slice(0, 4), whole = (x: string) => x.replace(/\D/g, '').slice(0, 6);
   return (
-    <form className="card pad stack" noValidate onSubmit={(e) => { e.preventDefault(); save.run(async () => { cache.setQueryData(['admin', 'controls'], await api('PUT', '/admin/controls', { commissionPercent: v.percent === '' ? null : Number(v.percent), monthlyPlanKes: v.monthly ? Number(v.monthly) : null })); toast('Charges saved'); }); }}><h2>What car washes pay you</h2>
-      <Field label="Commission on each wash paid in the app" unit="%" inputMode="decimal" hint="Use 0 for none. Applies to new payments only. Walk-ins and washes paid at the car wash are never charged." value={v.percent} onText={(percent) => set({ ...v, percent: percent.replace(/[^\d.]/g, '').slice(0, 4) })} error={save.field('commissionPercent')} />
-      <Field label="Monthly plan price" unit="KES" inputMode="numeric" hint="A car wash can pay this instead of commission. Leave empty to offer commission only." value={v.monthly} onText={(m) => set({ ...v, monthly: m.replace(/\D/g, '').slice(0, 6) })} error={save.field('monthlyPlanKes')} />
-      <Problem>{save.message}</Problem><div><Button type="submit" kind="outline" busy={save.busy}>Save charges</Button></div>
+    <form className="card pad stack" noValidate onSubmit={(e) => { e.preventDefault(); save.run(async () => { cache.setQueryData(['admin', 'controls'], await api('PUT', '/admin/controls', { commissionPercent: number(v.starter), growthPlanKes: number(v.growth), growthPercent: number(v.growthPercent), proPlanKes: number(v.pro) })); toast('Plans saved'); }); }}><h2>Plans for car washes</h2>
+      <Field label="Starter commission" unit="%" inputMode="decimal" hint="Free to join. Taken from washes paid in the app, never from walk-ins or washes paid at the car wash." value={v.starter} onText={(x) => set({ ...v, starter: percent(x) })} error={save.field('commissionPercent')} />
+      <div className="grid2"><Field label="Growth price a month" unit="KES" inputMode="numeric" hint="Leave empty to stop selling it" value={v.growth} onText={(x) => set({ ...v, growth: whole(x) })} error={save.field('growthPlanKes')} />
+        <Field label="Growth commission" unit="%" inputMode="decimal" value={v.growthPercent} onText={(x) => set({ ...v, growthPercent: percent(x) })} error={save.field('growthPercent')} /></div>
+      <Field label="Pro price a month" unit="KES" inputMode="numeric" hint="No commission. Leave empty to stop selling it." value={v.pro} onText={(x) => set({ ...v, pro: whole(x) })} error={save.field('proPlanKes')} />
+      <p className="hint">New prices apply to new payments. Months already paid keep what was bought.</p>
+      <Problem>{save.message}</Problem><div><Button type="submit" kind="outline" busy={save.busy}>Save plans</Button></div>
     </form>
   );
 }
@@ -137,7 +141,7 @@ const ACTION: Record<string, string> = {
   'controls.changed': 'Changed controls', 'staff.invited': 'Invited a worker', 'staff.joined': 'Joined a car wash', 'staff.removed': 'Removed a worker', 'staff.role_changed': "Changed a worker's role", 'user.deleted': 'Deleted an account', 'user.suspended': 'Suspended a customer', 'user.restored': 'Restored a customer', 'user.role_changed': 'Changed a WashOut role', 'user.admin_added': 'Made someone an admin', 'user.admin_removed': 'Removed an admin',
   'vehicle_type.added': 'Added a vehicle type', 'vehicle_type.changed': 'Changed a vehicle type',
 };
-const SETTING: Record<string, string> = { bookingsOpen: 'Customers can book', registrationsOpen: 'New businesses can register', paymentsOpen: 'Customers can pay in the app', commissionPercent: 'Commission (%)', monthlyPlanKes: 'Monthly plan price (KES)', maintenance: 'Maintenance mode', maintenanceMessage: 'Maintenance message', maxOpenBookings: 'Upcoming bookings per customer', supportPhone: 'Support phone' };
+const SETTING: Record<string, string> = { bookingsOpen: 'Customers can book', registrationsOpen: 'New businesses can register', paymentsOpen: 'Customers can pay in the app', commissionPercent: 'Starter commission (%)', monthlyPlanKes: 'Monthly plan price (KES)', growthPlanKes: 'Growth price (KES)', growthPercent: 'Growth commission (%)', proPlanKes: 'Pro price (KES)', maintenance: 'Maintenance mode', maintenanceMessage: 'Maintenance message', maxOpenBookings: 'Upcoming bookings per customer', supportPhone: 'Support phone' };
 const say = (v: unknown) => (v === true ? 'on' : v === false ? 'off' : v === null || v === '' || v === undefined ? 'none' : String(v));
 function changes(a: AdminAudit): string[] {
   const d = a.details as Record<string, any> | null;

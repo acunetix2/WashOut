@@ -9,9 +9,9 @@ await walk({ folder: 'payments', port: 4125, sitePort: 5197, paystack: true }, a
   // The WashOut admin sets the prices
   const boss = number(), { page: a, ctx } = await t.visitor(); await join(a, 'Wanjiku Admin', boss); await run('src/db/admin.ts', boss); await a.goto('/admin/controls');
   await a.getByRole('switch', { name: /Customers can pay in the app/ }).click({ force: true }); await a.getByText('Customers can pay in the app: on').waitFor();
-  await a.getByLabel('Commission on each wash paid in the app').fill('45'); await a.getByRole('button', { name: 'Save charges' }).click(); await a.getByText('Use 30 or less.').waitFor();
-  await a.getByLabel('Commission on each wash paid in the app').fill('7.5'); await a.getByLabel('Monthly plan price').fill('2500'); await a.getByRole('button', { name: 'Save charges' }).click(); await a.getByText('Charges saved').waitFor();
-  await a.waitForTimeout(4200); await a.getByRole('button', { name: 'Save charges' }).scrollIntoViewIfNeeded(); await snap('01-charges', a);
+  await a.getByLabel('Starter commission').fill('45'); await a.getByRole('button', { name: 'Save plans' }).click(); await a.getByText('Use 30 or less.').waitFor();
+  await a.getByLabel('Starter commission').fill('3'); await a.getByLabel('Growth price a month').fill('1500'); await a.getByLabel('Pro price a month').fill('3500'); await a.getByRole('button', { name: 'Save plans' }).click(); await a.getByText('Plans saved').waitFor();
+  await a.waitForTimeout(4200); await a.getByRole('button', { name: 'Save plans' }).scrollIntoViewIfNeeded(); await snap('01-charges', a);
 
   // A car wash with an owner
   const owner = number(); await join(page, 'Amina Otieno', owner);
@@ -40,15 +40,16 @@ await walk({ folder: 'payments', port: 4125, sitePort: 5197, paystack: true }, a
   }
   for (const x of paid) await wait(async () => (await call('GET', `/payments/${x.p}`, undefined, x.token)).status === 'paid', 'payment');
   await call('POST', `/bookings/${paid[0].b}/cancel`, {}, paid[0].token);
-  await click('Payments', { exact: true }); await page.getByText('Being refunded').waitFor(); await page.getByText('KES 318.50').first().waitFor(); await snap('07-payments');
+  await click('Payments', { exact: true }); await page.getByText('Being refunded').waitFor(); await page.getByText('KES 334.25').first().waitFor(); await snap('07-payments');
 
   // The monthly plan
-  await click('Your plan'); await heading('Pay as you go'); await snap('08-plan'); await click('Choose monthly plan'); await snap('09-plan-pay'); await click('Pay KES 2,500'); await closed(); await page.getByText('Check your phone').waitFor(); await snap('10-plan-waiting');
+  await click('Your plan'); await heading('Starter'); await snap('08-plan'); await click('Choose Growth'); await snap('09-plan-pay'); await click('Pay KES 1,500'); await closed(); await page.getByText('Check your phone').waitFor(); await snap('10-plan-waiting');
   await page.getByText(/Paid until/).waitFor({ timeout: 15_000 }); await page.getByText('Plan payments').waitFor(); await snap('11-plan-active');
-  await db.query(`UPDATE plan_payments SET ends_at = now() + interval '3 days'`); await page.goto('/payments'); await page.getByText('Your monthly plan ends on').waitFor(); await snap('12-ending');
+  await click('Move to Pro'); await page.getByText(/for the days of Growth you haven't used/).waitFor(); await snap('11b-move-up'); await page.keyboard.press('Escape'); await closed();
+  await db.query(`UPDATE plan_payments SET ends_at = now() + interval '3 days'`); await page.goto('/payments'); await page.getByText('Your Growth plan ends on').waitFor(); await snap('12-ending');
 
   // A manager sees the payments, but cannot change where the money goes
   const helper = number(), { page: m } = await t.visitor(small); await join(m, 'Peter Manager', helper); await db.query(`INSERT INTO business_staff (business_id, user_id, role) SELECT $1, id, 'manager' FROM users WHERE phone = $2`, [biz, helper]);
   await m.goto('/payments?tab=payout'); await m.getByText('••• 247').waitFor(); await m.waitForTimeout(400); await t.picture(m, '13-manager-phone'); if (await m.getByRole('button', { name: 'Change payout details' }).count()) problems.push('a manager can change payout details');
-  await a.goto('/admin/audit'); await a.getByText('Now M-Pesa till, ending 247').waitFor(); await a.getByText('Commission (%): 0 to 7.5').waitFor(); await snap('14-audit', a); await ctx.close();
+  await a.goto('/admin/audit'); await a.getByText('Now M-Pesa till, ending 247').waitFor(); await a.getByText('Starter commission (%): 0 to 3').waitFor(); await snap('14-audit', a); await ctx.close();
 });

@@ -13,7 +13,7 @@ const controls = async (a: Api, value: object) => {
   await a.pool.query(`INSERT INTO settings (key, value) VALUES ('platform', $1) ON CONFLICT (key) DO UPDATE SET value = settings.value || excluded.value`, [{ paymentsOpen: true, ...value }]);
   forgetSettings(a.deps);
 };
-await controls(api, { commissionPercent: 7.5, monthlyPlanKes: 2500 });
+await controls(api, { commissionPercent: 7.5, growthPlanKes: 1500, growthPercent: 1, proPlanKes: 2500 });
 
 const shop = async (a: Api = api) => { const p = await a.addProvider(); return { ...p, owner: await a.addStaff(p.businessId, 'owner') }; };
 type Shop = Awaited<ReturnType<typeof shop>>;
@@ -32,7 +32,7 @@ const pay = async (p: Shop, at = MON_8, a: Api = api, method = 'mpesa') => {
   return { c, booking: b.body, r: await a.call('POST', `/v1/bookings/${b.body.id}/pay`, { method, phone: '0712345678', expectedKes: 350 }, c.token) };
 };
 const money = (p: Shop, token = p.owner.token) => api.call('GET', `/v1/business/${p.businessId}/money`, undefined, token);
-const plan = (p: Shop, extra: object = {}, token = p.owner.token) => api.call('POST', `/v1/business/${p.businessId}/plan`, { method: 'mpesa', phone: '0712345678', expectedKes: 2500, ...extra }, token);
+const plan = (p: Shop, extra: object = {}, token = p.owner.token) => api.call('POST', `/v1/business/${p.businessId}/plan`, { plan: 'pro', method: 'mpesa', phone: '0712345678', expectedKes: 2500, ...extra }, token);
 const paid = async (reference: string) => { Object.assign(bank.charges.get(reference), { status: 'success', fees: 525 }); assert.equal((await signed(api, KEY, reference)).status, 200); };
 
 test('payout details need the owner and a fresh code, and the owner is told', async () => {
@@ -91,7 +91,7 @@ test('a monthly plan removes the commission, renews without a gap, and ends by i
   await paid(first); await paid(first);
   assert.equal((await money(p)).body.planEndsAt, '2027-02-04T03:00:00.000Z', 'one month, though Paystack said it twice');
   assert.equal(bank.charges.get((await pay(p)).r.body.reference).sent.transaction_charge, 0);
-  assert.equal((await money(p)).body.canRenew, false);
+  assert.deepEqual((await money(p)).body.offers.map((o: any) => [o.plan, o.open]), [['growth', false], ['pro', false]]);
   assert.equal((await plan(p)).body.error.code, 'ALREADY_PAID');
 
   await api.moveClock('2027-01-30T09:00:00+03:00', p.owner);
@@ -104,8 +104,43 @@ test('a monthly plan removes the commission, renews without a gap, and ends by i
   await api.moveClock('2027-02-20T06:00:00+03:00', p.owner); await api.moveClock('2027-03-05T06:00:00+03:00', p.owner);
   assert.equal((await money(p)).body.planEndsAt, null);
   assert.equal(bank.charges.get((await pay(p, '2027-03-06T08:00:00+03:00')).r.body.reference).sent.transaction_charge, 2625, 'commission is back');
-  await controls(api, { monthlyPlanKes: null });
+  await controls(api, { proPlanKes: null });
   assert.equal((await plan(p)).body.error.code, 'NO_PLAN');
+  await api.moveClock('2027-01-04T06:00:00+03:00');
+});
+test('Growth lowers the commission, keeps its terms, and moving up to Pro takes off the unused days', async () => {
+  await controls(api, { commissionPercent: 7.5, growthPlanKes: 1500, growthPercent: 1, proPlanKes: 2500 });
+  const p = await shop(); await setPayout(p, TILL);
+  const charge = async (at: string) => bank.charges.get((await pay(p, at)).r.body.reference).sent.transaction_charge, latest = async () => (await money(p)).body.plans[0].reference as string;
+  assert.equal((await plan(p, { plan: 'gold' })).status, 400);
+  assert.equal((await plan(p, { plan: 'growth', expectedKes: 1500 })).status, 201);
+  const first = await latest(); await paid(first);
+  let m = (await money(p)).body;
+  assert.deepEqual(m.plan, { plan: 'growth', percent: 1, endsAt: '2027-02-04T03:00:00.000Z', next: null });
+  await controls(api, { growthPercent: 5 });
+  assert.equal(await charge(MON_8), 350, 'a month already paid keeps its 1%');
+  await controls(api, { growthPercent: 1 });
+
+  await api.moveClock('2027-01-14T06:00:00+03:00', p.owner);
+  m = (await money(p)).body;
+  // 21 of 31 days are left: 1,500 x 21 / 31 is 1,016.
+  assert.deepEqual(m.offers.map((o: any) => [o.plan, o.payKes, o.open, o.startsAt]), [['growth', 1500, true, '2027-02-04T03:00:00.000Z'], ['pro', 1484, true, null]]);
+  assert.equal((await plan(p)).body.error.code, 'PRICE_CHANGED', 'never the full price by mistake');
+  assert.equal((await plan(p, { expectedKes: 1484 })).status, 201);
+  assert.equal((await money(p)).body.plan.plan, 'growth', 'nothing changes until it is paid');
+  const second = await latest(); await paid(second); await paid(second); await paid(first);
+  m = (await money(p)).body;
+  assert.deepEqual([m.plan, m.planEndsAt], [{ plan: 'pro', percent: 0, endsAt: '2027-02-14T03:00:00.000Z', next: null }, '2027-02-14T03:00:00.000Z']);
+  assert.equal(await charge('2027-01-15T08:00:00+03:00'), 0);
+
+  // Moving down waits for the end of Pro.
+  await api.moveClock('2027-02-01T06:00:00+03:00', p.owner);
+  assert.equal((await plan(p, { plan: 'growth', expectedKes: 1500 })).status, 201); await paid(await latest());
+  m = (await money(p)).body;
+  assert.deepEqual([m.plan, m.planEndsAt], [{ plan: 'pro', percent: 0, endsAt: '2027-02-14T03:00:00.000Z', next: 'growth' }, '2027-03-14T03:00:00.000Z']);
+  await api.moveClock('2027-02-15T06:00:00+03:00', p.owner);
+  assert.equal((await money(p)).body.plan.plan, 'growth');
+  assert.equal(await charge('2027-02-16T08:00:00+03:00'), 350);
   await api.moveClock('2027-01-04T06:00:00+03:00');
 });
 test('with real money, a car wash that cannot be paid takes no payments, and test details do not count', async () => {
@@ -124,9 +159,9 @@ test('with real money, a car wash that cannot be paid takes no payments, and tes
 test('an admin sets the commission and the plan price, within limits', async () => {
   const boss = await api.signIn(); await api.pool.query(`UPDATE users SET platform_role = 'admin' WHERE id = $1`, [boss.id]);
   const put = (b: object) => api.call('PUT', '/v1/admin/controls', b, boss.token);
-  assert.deepEqual([(await put({ commissionPercent: 31 })).status, (await put({ commissionPercent: 5.3 })).status, (await put({ monthlyPlanKes: 5 })).status], [400, 400, 400]);
-  const ok = (await put({ commissionPercent: 5.5, monthlyPlanKes: 3000 })).body.settings;
-  assert.deepEqual([ok.commissionPercent, ok.monthlyPlanKes], [5.5, 3000]);
+  assert.deepEqual([(await put({ commissionPercent: 31 })).status, (await put({ commissionPercent: 5.3 })).status, (await put({ proPlanKes: 5 })).status], [400, 400, 400]);
+  const ok = (await put({ commissionPercent: 5.5, proPlanKes: 3000 })).body.settings;
+  assert.deepEqual([ok.commissionPercent, ok.proPlanKes], [5.5, 3000]);
 });
 test('collecting a vehicle thanks the customer once', async () => {
   const p = await shop(), c = await api.customer(), b = await api.book(c, p, MON_8);
@@ -142,13 +177,13 @@ test('deleting the owner removes the payout details', async () => {
 });
 
 test("WashOut's own income is its commission and plans, and refunds or test money stay out", async () => {
-  const a = await start(KEY); await controls(a, { commissionPercent: 7.5, monthlyPlanKes: 2500 });
+  const a = await start(KEY); await controls(a, { commissionPercent: 7.5, growthPlanKes: 1500, growthPercent: 1, proPlanKes: 2500 });
   const person = async (role: string) => { const u = await a.signIn(); await a.pool.query('UPDATE users SET platform_role = $2 WHERE id = $1', [u.id, role]); return u; };
   const finance = await person('finance'), support = await person('support'), get = (path: string, by = finance) => a.call('GET', `/v1/admin/${path}`, undefined, by.token);
   const p = await shop(a); await setPayout(p, TILL, a);
   const first = await pay(p, MON_8, a), second = await pay(p, MON_9, a);
   for (const x of [first, second]) { Object.assign(bank.charges.get(x.r.body.reference), { status: 'success', fees: 525 }); await signed(a, KEY, x.r.body.reference); }
-  assert.equal((await a.call('POST', `/v1/business/${p.businessId}/plan`, { method: 'mpesa', phone: '0712345678', expectedKes: 2500 }, p.owner.token)).status, 201);
+  assert.equal((await a.call('POST', `/v1/business/${p.businessId}/plan`, { plan: 'pro', method: 'mpesa', phone: '0712345678', expectedKes: 2500 }, p.owner.token)).status, 201);
   const bought = (await a.one('SELECT reference FROM plan_payments')).reference as string;
   Object.assign(bank.charges.get(bought), { status: 'success', fees: 3750 }); await signed(a, KEY, bought);
 
@@ -156,7 +191,7 @@ test("WashOut's own income is its commission and plans, and refunds or test mone
   assert.deepEqual([f.now.commissionCents, f.now.paidKes, f.now.payments, f.now.planKes, f.now.planFeeCents, f.now.incomeCents], [5250, 700, 2, 2500, 3750, 5250 + 250_000 - 3750]);
   assert.equal(f.before.incomeCents, 0); assert.equal(f.days.length, 7);
   assert.equal(f.days.reduce((n: number, d: any) => n + d.commissionCents + d.planCents, 0), f.now.incomeCents, 'the days add up to the total');
-  assert.deepEqual([f.top[0].id, f.top[0].paidKes, f.plans[0].id], [p.businessId, 700, p.businessId]);
+  assert.deepEqual([f.top[0].id, f.top[0].paidKes, f.plans[0].id, f.plans[0].plan], [p.businessId, 700, p.businessId, 'pro']);
 
   await a.pool.query(`UPDATE payments SET status = 'refunded', refund_started_at = paid_at, refunded_at = paid_at WHERE reference = $1`, [second.r.body.reference]);
   f = (await get('finance?days=7')).body;

@@ -22,8 +22,18 @@ await walk({ folder: 'business', port: 4123, sitePort: 5199 }, async (t) => {
   // Registration
   await click('Register your business'); await fill('Business name', 'Riverside Auto Spa'); await fill('Contact person', 'Amina Otieno'); await fill('Business phone', phone); await snap('06-register');
   await click('Continue'); await heading('Location');
-  await fill('Location name', 'Riverside'); await fill('Area', 'Riverside'); await fill('Address', 'Riverside Drive, next to the petrol station');
-  await fill('Position on the map', 'https://www.google.com/maps/place/X/@-1.27,36.79,17z/data=!3d-1.2701!4d36.7921'); await page.getByText('Position set').waitFor(); await snap('07-location');
+  // The place search is pretend, so this does not depend on another service. The map pictures are real.
+  const PLACES = [['Riverside Petrol Station', 'Riverside Drive, Kilimani, Nairobi', -1.2701, 36.7921], ['Riverside Drive', 'Kilimani, Nairobi', -1.2712, 36.7968]].map(([title, line, lat, lng]) => ({ title, line, area: 'Riverside', address: `${title}, Nairobi`, lat, lng }));
+  await page.route('**/v1/places?*', (r) => { const q = new URL(r.request().url()).searchParams.get('q'); return r.fulfill({ json: q.startsWith('http') ? { exact: true, items: [PLACES[0]] } : { exact: false, items: q.startsWith('river') ? PLACES : [] } }); });
+  await page.locator('.maplibregl-canvas').waitFor(); await fill('Find your car wash', 'nowhere at all'); await page.getByText('Nothing found.').waitFor(); await snap('07a-location-nothing');
+  await fill('Find your car wash', 'riverside'); await page.getByRole('option').first().waitFor(); await snap('07b-location-search'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+  await page.getByText('Pin set.').waitFor(); await page.getByLabel('Address', { exact: true }).and(page.locator('[value="Riverside Drive, Nairobi"]')).waitFor();
+  await fill('Find your car wash', 'https://maps.app.goo.gl/abc'); await page.locator('[value="Riverside Petrol Station, Nairobi"]').waitFor();
+  await fill('Location name', 'Riverside'); await fill('Address', 'Riverside Drive, next to the petrol station'); await page.waitForTimeout(4000); await snap('07-location');
+  // The pin follows a drag and a press, and what the owner typed stays
+  const pinAt = () => page.getByRole('link', { name: 'Check it on Google Maps' }).getAttribute('href'), firstPin = await pinAt(); await page.locator('.map').scrollIntoViewIfNeeded(); const marker = await page.locator('.maplibregl-marker').boundingBox(), area = await page.locator('.map').boundingBox();
+  await page.mouse.move(marker.x + 13, marker.y + 20); await page.mouse.down(); await page.mouse.move(marker.x + 90, marker.y + 50, { steps: 6 }); await page.mouse.up(); await wait(async () => (await pinAt()) !== firstPin, "the pin to follow a drag"); const secondPin = await pinAt();
+  await page.mouse.click(area.x + 120, area.y + 90); await wait(async () => (await pinAt()) !== secondPin, "the pin to follow a press"); await page.locator('[value="Riverside Drive, next to the petrol station"]').waitFor();
   await click('Save and continue'); await heading('Opening hours');
   for (const d of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']) await page.getByRole('switch', { name: d }).click({ force: true });
   await fill('Monday opens', '06:00'); await fill('Monday closes', '23:45'); await click("Use Monday's times for every day"); await snap('08-hours');

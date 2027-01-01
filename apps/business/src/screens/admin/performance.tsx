@@ -13,7 +13,7 @@ export function Performance({ id }: { id: string }) {
       ['Bookings', n.bookings, change(n.bookings, b.bookings, than)], ['Finished washes', n.finished, `Worth ${kes(n.washedKes)}`], ['Cancelled', n.cancelled, change(n.cancelled, b.cancelled, than)], ['Never received', n.missed, n.missed ? 'Booked, but not marked as arrived' : null],
       ['Rating', p.rating === null ? '–' : p.rating.toFixed(1), p.reviews ? `From ${p.reviews} review${p.reviews === 1 ? '' : 's'}` : 'No reviews yet'],
       ...(p.money ? [['Commission', cents(p.money.commissionCents), `On ${kes(p.money.paidKes)} paid in the app`]] as [string, string, string][] : []),
-      ['Gets paid', p.payoutReady ? 'Ready' : 'Not set up', p.planEndsAt ? `Monthly plan to ${dayShort(p.planEndsAt)}` : 'Pay as you go'],
+      ['Gets paid', p.payoutReady ? 'Ready' : 'Not set up', p.planEndsAt ? `${p.plan === 'pro' ? 'Pro' : 'Growth'} plan to ${dayShort(p.planEndsAt)}` : 'Starter plan'],
     ]} />
     {n.bookings > 0 && <div className="two"><Bars title="Bookings by day" days={p.days.map((d) => ({ date: d.date, count: d.bookings }))} one="booking" many="bookings" /><BusyHours cells={p.hours} /></div>}
   </section>}</Load>;
