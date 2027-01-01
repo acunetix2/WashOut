@@ -25,6 +25,11 @@ const HERO = [800, 1280, 1920, 2400];
 interface Shot { name: string; widths: number[]; sizes: string; alt: string; ratio: [number, number]; first?: boolean }
 const picture = ({ name, widths, sizes, alt, ratio: [w, h], first }: Shot) => html`<picture><source type="image/avif" srcset="${set(name, widths, 'avif')}" sizes="${sizes}"><img src="/img/${name}-${widths[1] ?? widths[0]!}.webp" srcset="${set(name, widths, 'webp')}" sizes="${sizes}" width="${w}" height="${h}" alt="${alt}" ${first ? new Html('fetchpriority="high"') : new Html('loading="lazy" decoding="async"')}></picture>`;
 
+/** Each word rises out of its own line. Screen readers and search engines still get plain text, with the spaces kept. */
+const rise = (tag: 'h1' | 'h2', text: string) => { const words = text.split(' '); return new Html(`<${tag} class="rise">${words.map((w, i) => `<span><span style="--i:${i}">${html`${w}`.text}</span></span>`).join(' ')}</${tag}>`); };
+const lit = (text: string) => html`<section class="wrap say"><p>${text.split(' ').map((w, i) => html`<span style="--i:${i}">${w}</span> `)}</p></section>`;
+const opening = (shot: Shot, lines: string[]) => html`<section class="open"><div>${picture(shot)}<div class="shade"></div><ol>${lines.map((l, i) => html`<li style="--i:${i}">${l}</li>`)}</ol></div></section>`;
+
 interface Page { path: string; title: string; description: string; body: Html; facts?: object[]; image?: string; over?: boolean; phone: string | null; index?: boolean }
 export function page({ path, title, description, body, facts = [], image = `${SITE}/img/share.jpg`, over, phone, index = true }: Page): string {
   const url = SITE + path, home = path === '/';
@@ -32,9 +37,9 @@ export function page({ path, title, description, body, facts = [], image = `${SI
 <html lang="en-KE"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title}</title><meta name="description" content="${description}">
 ${index ? html`<link rel="canonical" href="${url}"><meta name="robots" content="index, follow, max-image-preview:large">` : html`<meta name="robots" content="noindex">`}
-<meta name="theme-color" content="${over ? '#021229' : '#ffffff'}"><link rel="icon" href="/mark.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/img/icon-180.png"><link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#020a16"><link rel="icon" href="/mark.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/img/icon-180.png"><link rel="manifest" href="/site.webmanifest">
 <meta property="og:type" content="website"><meta property="og:site_name" content="WashOut"><meta property="og:locale" content="en_KE"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${url}"><meta property="og:image" content="${image}"><meta name="twitter:card" content="summary_large_image">
-<link rel="preload" href="/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/commissioner.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/figtree.woff2" as="font" type="font/woff2" crossorigin>
 ${home && html`<link rel="preload" as="image" type="image/avif" imagesrcset="${set('hero', HERO, 'avif')}" imagesizes="100vw" fetchpriority="high">`}
 <style>${new Html(css)}</style>${facts.map(data)}</head>
 <body class="${over ? 'over' : ''}"><a class="skip" href="#main">Skip to content</a>
@@ -66,13 +71,13 @@ const QUESTIONS: [string, string][] = [
 const faq = (items: [string, string][]) => html`<div class="ask">${items.map(([q, a]) => html`<details name="questions"><summary>${q}</summary><p>${a}</p></details>`)}</div>`;
 const faqFacts = (items: [string, string][]) => ({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: items.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) });
 
-const slot = (from: number, span: number, plate: string, what: string, state = '') => html`<span class="${state}" style="grid-column:${from + 2}/span ${span}"><b>${plate}</b>${what}</span>`;
+const slot = (from: number, span: number, plate: string, what: string, state = '') => html`<span class="${state}" style="--at:${from};grid-column:${from + 2}/span ${span}"><b>${plate}</b>${what}</span>`;
 /** The same bay plan the portal shows on its Today page, with made-up bookings. */
-const day = html`<div class="day" role="img" aria-label="An example day in the WashOut portal: three wash bays from 8 am to 6 pm, with each booked car shown in its bay"><div aria-hidden="true">
+const day = html`<div class="day-wrap"><div class="day" role="img" aria-label="An example day in the WashOut portal: three wash bays from 8 am to 6 pm, with each booked car shown in its bay"><div aria-hidden="true">
 <div class="hours"><span></span>${Array.from({ length: 10 }, (_, i) => html`<span style="grid-column:${2 + i * 2}/span 2">${clock(`${8 + i}:00`)}</span>`)}</div>
 <div class="bay"><b>Bay 1</b>${slot(0, 3, 'KDL 123A', 'Full wash', 'done')}${slot(4, 2, 'KCZ 907T', 'Exterior', 'done')}${slot(7, 4, 'KDA 551Q', 'Washing now', 'on')}${slot(13, 3, 'KBX 318J', 'Full wash')}</div>
 <div class="bay"><b>Bay 2</b>${slot(1, 4, 'KDK 482C', 'Interior', 'done')}${slot(6, 3, 'KDG 204M', 'Washing now', 'on')}${slot(10, 2, 'KCA 776P', 'Exterior')}${slot(14, 4, 'KDM 019R', 'Detailing')}</div>
-<div class="bay"><b>Bay 3</b>${slot(0, 2, 'KBY 645D', 'Exterior', 'done')}${slot(3, 3, 'KDH 380L', 'Full wash', 'done')}${slot(9, 3, 'KDC 512W', 'Carpets')}${slot(16, 2, 'KCV 231E', 'Exterior')}</div></div></div><p class="note">An example day, as a car wash sees it.</p>`;
+<div class="bay"><b>Bay 3</b>${slot(0, 2, 'KBY 645D', 'Exterior', 'done')}${slot(3, 3, 'KDH 380L', 'Full wash', 'done')}${slot(9, 3, 'KDC 512W', 'Carpets')}${slot(16, 2, 'KCV 231E', 'Exterior')}</div><div class="line"><i></i></div></div></div><p class="note">An example day, as a car wash sees it.</p></div>`;
 
 const SERVICES: [string, string, string, string][] = [
   ['exterior', 'Exterior wash', 'Foam, rinse, dry and tyres.', 'A white car being rinsed with a pressure hose in a wash bay'],
@@ -87,18 +92,20 @@ export function home(all: Wash[], phone: string | null): string {
     path: '/', over: true, phone, title: 'WashOut | Book a car wash in Kenya', description: 'Find a car wash near you, see the price, pick a free time and drive in without queuing. Exterior, interior, carpets and detailing across Kenya.',
     facts: [org, { '@context': 'https://schema.org', '@type': 'WebSite', name: 'WashOut', url: `${SITE}/`, inLanguage: 'en-KE', publisher: { '@id': `${SITE}/#organization` } }, faqFacts(QUESTIONS)],
     body: html`
-<section class="hero">${picture({ name: 'hero', widths: HERO, sizes: '100vw', alt: 'A person rinsing foam off a clean grey sports car in a dark wash bay', ratio: [2400, 1600], first: true })}<div><h1>A cleaner car, without the queue.</h1><p>Find a car wash near you, pick a time, and drive in when it's yours.</p><a class="btn main" href="/car-washes">Find a car wash</a></div></section>
-<section class="wrap sec" id="how"><div class="book"><div><h2>Book the bay before you leave home.</h2><ol class="steps">
+<section class="hero">${picture({ name: 'hero', widths: HERO, sizes: '100vw', alt: 'A person rinsing foam off a clean grey sports car in a dark wash bay', ratio: [2400, 1600], first: true })}<div>${rise('h1', 'A cleaner car, without the queue.')}<p>Find a car wash near you, pick a time, and drive in when it's yours.</p><a class="btn main" href="/car-washes">Find a car wash</a></div></section>
+${lit('You should not lose a Saturday morning waiting for a bay. Choose your time, and the bay is yours when you arrive.')}
+<section class="wrap sec" id="how" style="padding-top:0"><div class="book"><div>${rise('h2', 'Book the bay before you leave home.')}<ol class="steps">
 <li><h3>Choose a car wash</h3><p>Compare prices, services, photos and opening hours near you.</p></li><li><h3>Pick a free time</h3><p>The bay is held for your vehicle, so nobody is ahead of you.</p></li><li><h3>Follow the wash</h3><p>See when your car is received, being washed and ready to collect.</p></li></ol></div>
 <div class="phone"><picture><source type="image/avif" srcset="/img/app-booking.avif"><img src="/img/app-booking.webp" width="824" height="1830" alt="The WashOut app: choosing an exterior wash for KES 350 at 8:00 PM" loading="lazy" decoding="async"></picture></div></div></section>
 <section class="halves" aria-label="Who WashOut is for">
-<div class="half">${picture({ name: 'driver', widths: [600, 1000, 1400], sizes: '(max-width: 760px) 100vw, 50vw', alt: 'A person washing a white car by hand with a sponge', ratio: [1280, 1600] })}<div><h2>For drivers</h2><p>Know the price and the time before you go. Pay at the car wash, or in the app where it is offered.</p><a class="btn light" href="/car-washes">Find a car wash</a></div></div>
-<div class="half">${picture({ name: 'owner', widths: [600, 1000, 1400], sizes: '(max-width: 760px) 100vw, 50vw', alt: 'A car wash worker spraying a car with a pressure hose', ratio: [1280, 1600] })}<div><h2>For car washes</h2><p>Fill the quiet hours, see every bay at a glance, and know what the day earned.</p><a class="btn light" href="/for-car-washes">List your car wash</a></div></div></section>
-<section class="wrap sec" id="services"><h2>Whatever the road left behind.</h2><ul class="cards">${SERVICES.map(([id, name, text, alt]) => html`<li><figure>${picture({ name: id, widths: [480, 900], sizes: '(max-width: 1000px) 50vw, 25vw', alt, ratio: [900, 1125] })}</figure><h3>${name}</h3><p>${text}</p></li>`)}</ul></section>
-<section class="dark"><div class="wrap sec"><h2>Every bay, all day, on one screen.</h2><p class="lead">Car washes run the whole day from WashOut: bookings from the app, walk-ins at the gate, and who is washing what.</p>${day}<a class="btn light" href="/for-car-washes">See it for your car wash</a></div></section>
-${all.length > 0 && html`<section class="wrap sec"><h2>On WashOut now</h2><ul class="places">${all.slice(0, 6).map(Card)}</ul><a class="btn" href="/car-washes">All car washes</a></section>`}
-<section class="app" id="app"><div class="wrap sec"><h2>${STORE ? 'Get the WashOut app' : 'The app is on its way.'}</h2><p class="lead">${STORE ? 'Book, pay and follow your wash from your phone.' : 'WashOut for Android is not in the app store yet. Until it is, find a car wash here and call them to book.'}</p><div class="row"><a class="btn main" href="${STORE ?? '/car-washes'}">${STORE ? 'Download the app' : 'Find a car wash'}</a>${phone && html`<a class="btn" href="tel:${tel(phone)}">Call ${call(phone)}</a>`}</div></div></section>
-<section class="wrap sec" id="questions"><h2>Questions</h2>${faq(QUESTIONS)}</section>`,
+<div class="half">${picture({ name: 'driver', widths: [600, 1000, 1400], sizes: '(max-width: 760px) 100vw, 50vw', alt: 'A person washing a white car by hand with a sponge', ratio: [1280, 1600] })}<div>${rise('h2', 'For drivers')}<p>Know the price and the time before you go. Pay at the car wash, or in the app where it is offered.</p><a class="btn" href="/car-washes">Find a car wash</a></div></div>
+<div class="half">${picture({ name: 'owner', widths: [600, 1000, 1400], sizes: '(max-width: 760px) 100vw, 50vw', alt: 'A car wash worker spraying a car with a pressure hose', ratio: [1280, 1600] })}<div>${rise('h2', 'For car washes')}<p>Fill the quiet hours, see every bay at a glance, and know what the day earned.</p><a class="btn" href="/for-car-washes">List your car wash</a></div></div></section>
+${opening({ name: 'foam', widths: [800, 1280, 1920], sizes: '100vw', alt: 'A car covered in white foam in an indoor wash bay', ratio: [2400, 1600] }, ['Drive in.', 'Hand over the keys.', 'Drive out clean.'])}
+<section class="wrap sec" id="services">${rise('h2', 'Whatever the road left behind.')}<ul class="cards">${SERVICES.map(([id, name, text, alt], i) => html`<li style="--i:${i}"><figure>${picture({ name: id, widths: [480, 900], sizes: '(max-width: 1000px) 50vw, 25vw', alt, ratio: [900, 1125] })}</figure><h3>${name}</h3><p>${text}</p></li>`)}</ul></section>
+<section class="dark"><div class="wrap sec">${rise('h2', 'Every bay, all day, on one screen.')}<p class="lead">Car washes run the whole day from WashOut: bookings from the app, walk-ins at the gate, and who is washing what.</p>${day}<a class="btn" href="/for-car-washes">See it for your car wash</a></div></section>
+${all.length > 0 && html`<section class="wrap sec">${rise('h2', 'On WashOut now')}<ul class="places">${all.slice(0, 6).map(Card)}</ul><a class="btn" href="/car-washes">All car washes</a></section>`}
+<section class="app" id="app"><div class="wrap sec">${rise('h2', STORE ? 'Get the WashOut app' : 'The app is on its way.')}<p class="lead">${STORE ? 'Book, pay and follow your wash from your phone.' : 'WashOut for Android is not in the app store yet. Until it is, find a car wash here and call them to book.'}</p><div class="row"><a class="btn main" href="${STORE ?? '/car-washes'}">${STORE ? 'Download the app' : 'Find a car wash'}</a>${phone && html`<a class="btn" href="tel:${tel(phone)}">Call ${call(phone)}</a>`}</div></div></section>
+<section class="wrap sec" id="questions">${rise('h2', 'Questions')}${faq(QUESTIONS)}</section>`,
   });
 }
 
@@ -113,11 +120,11 @@ export const owners = (phone: string | null) => page({
   path: '/for-car-washes', over: true, phone, title: 'List your car wash on WashOut | Free car wash booking system', description: 'Take bookings, log walk-ins, plan every bay and see what each day earned. Free to join for car washes in Kenya. No commission on walk-ins.',
   facts: [faqFacts(OWNERS), trail([['WashOut', '/'], ['For car washes', '/for-car-washes']])],
   body: html`
-<section class="hero">${picture({ name: 'foam', widths: [800, 1280, 1920], sizes: '100vw', alt: 'A car covered in white foam in an indoor wash bay', ratio: [2400, 1600], first: true })}<div><h1>Keep every bay working.</h1><p>Take bookings, log walk-ins and run the whole day from your phone or computer.</p><a class="btn main" href="${JOIN}">List your car wash</a></div></section>
-<section class="dark"><div class="wrap sec"><h2>Every bay, all day, on one screen.</h2><p class="lead">See what is washing, what is next and which bay is free.</p>${day}</div></section>
-<section class="wrap sec"><h2>Less paper, fewer empty hours.</h2><div class="facts"><div><h3>Bookings that fill gaps</h3><p>Customers see your free times and book them, even while you are closed.</p></div><div><h3>Walk-ins in seconds</h3><p>Type the plate, pick the service, and the next free bay is suggested.</p></div><div><h3>Money you can follow</h3><p>See payments, refunds, busy hours and your best services.</p></div><div><h3>Customers who return</h3><p>Collect reviews and offer a free wash after a number of visits.</p></div></div></section>
-<section class="app"><div class="wrap sec"><h2>Two ways to pay. Joining is free.</h2><div class="facts"><div><h3>Pay as you go</h3><p>A small commission on washes paid in the app. Nothing on walk-ins or washes paid at your car wash.</p></div><div><h3>Monthly plan</h3><p>One fixed price a month and no commission. Change between the two from the portal.</p></div></div><a class="btn" href="${JOIN}">Create your account</a></div></section>
-<section class="wrap sec"><h2>Questions from owners</h2>${faq(OWNERS)}</section>`,
+<section class="hero">${picture({ name: 'foam', widths: [800, 1280, 1920], sizes: '100vw', alt: 'A car covered in white foam in an indoor wash bay', ratio: [2400, 1600], first: true })}<div>${rise('h1', 'Keep every bay working.')}<p>Take bookings, log walk-ins and run the whole day from your phone or computer.</p><a class="btn main" href="${JOIN}">List your car wash</a></div></section>
+<section class="dark"><div class="wrap sec">${rise('h2', 'Every bay, all day, on one screen.')}<p class="lead">See what is washing, what is next and which bay is free.</p>${day}</div></section>
+<section class="wrap sec">${rise('h2', 'Less paper, fewer empty hours.')}<div class="facts"><div><h3>Bookings that fill gaps</h3><p>Customers see your free times and book them, even while you are closed.</p></div><div><h3>Walk-ins in seconds</h3><p>Type the plate, pick the service, and the next free bay is suggested.</p></div><div><h3>Money you can follow</h3><p>See payments, refunds, busy hours and your best services.</p></div><div><h3>Customers who return</h3><p>Collect reviews and offer a free wash after a number of visits.</p></div></div></section>
+<section class="app"><div class="wrap sec">${rise('h2', 'Two ways to pay. Joining is free.')}<div class="facts"><div><h3>Pay as you go</h3><p>A small commission on washes paid in the app. Nothing on walk-ins or washes paid at your car wash.</p></div><div><h3>Monthly plan</h3><p>One fixed price a month and no commission. Change between the two from the portal.</p></div></div><a class="btn" href="${JOIN}">Create your account</a></div></section>
+<section class="wrap sec">${rise('h2', 'Questions from owners')}${faq(OWNERS)}</section>`,
 });
 
 export function directory(all: Wash[], phone: string | null): string {
