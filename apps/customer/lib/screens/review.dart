@@ -25,7 +25,8 @@ String _uuid() {
 }
 
 class ReviewScreen extends StatefulWidget {
-  const ReviewScreen({super.key, required this.provider, required this.vehicle, required this.services, required this.startsAt});
+  const ReviewScreen({super.key, required this.provider, required this.vehicle, required this.services, required this.startsAt, this.card});
+  final StampCard? card;
   final Provider provider;
   final Vehicle vehicle;
   final List<Service> services;
@@ -37,7 +38,10 @@ class ReviewScreen extends StatefulWidget {
 class _ReviewScreenState extends State<ReviewScreen> {
   /// The same key is sent on every retry, so a dropped connection can't book twice.
   final _key = _uuid();
-  late final int _total = widget.services.fold(0, (n, s) => n + s.prices[widget.vehicle.categoryId]!);
+  late final int _full = widget.services.fold(0, (n, s) => n + s.prices[widget.vehicle.categoryId]!);
+  late final int _off = (widget.card?.freeWashes ?? 0) > 0 ? min(_full, widget.card!.maxKes) : 0;
+  late bool _free = _off > 0;
+  int get _total => _free ? _full - _off : _full;
   bool _busy = false, _mustGoBack = false;
   String? _error;
 
@@ -47,7 +51,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     try {
       final b = Booking(await app.api.post('/v1/bookings', {
         'providerId': widget.provider.id, 'vehicleId': widget.vehicle.id, 'serviceIds': [for (final s in widget.services) s.id],
-        'startsAt': widget.startsAt.toUtc().toIso8601String(), 'expectedTotalKes': _total, 'requestKey': _key,
+        'startsAt': widget.startsAt.toUtc().toIso8601String(), 'expectedTotalKes': _total, 'requestKey': _key, if (_free) 'useReward': true,
       }) as Json);
       app.touched();
       nav.pushAndRemoveUntil(screenRoute(BookedScreen(b)), (r) => r.isFirst);
@@ -55,6 +59,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       if (mounted) {
         setState(() {
           _busy = false; _error = e.message;
+          if (e.code == 'NO_REWARD') _free = false;
           _mustGoBack = const {'SLOT_UNAVAILABLE', 'OUTSIDE_HOURS', 'PRICE_CHANGED', 'SERVICE_UNAVAILABLE', 'NOT_FOUND'}.contains(e.code);
         });
       }
@@ -83,6 +88,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               const SizedBox(width: Space.sm), Text(kes(s.prices[v.categoryId]!), style: T.strong),
             ])),
             const Divider(height: Space.lg, color: C.border),
+            if (_off > 0) SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('Use your free wash', style: T.strong), subtitle: Text('Takes off ${kes(_off)}', style: T.small), value: _free, activeTrackColor: C.successText, onChanged: _busy ? null : (v) => setState(() => _free = v)),
             MergeSemantics(child: Row(children: [Expanded(child: Text('Total', style: T.strong)), Text(kes(_total), style: T.title)])),
           ])),
           const SizedBox(height: Space.md),
@@ -93,7 +99,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ])),
           const SizedBox(height: Space.md),
           BookingTerms(p),
-          Text(AppScope.read(context).wallet?.open != true ? 'No payment is taken in the app.' : 'You can pay after the car wash confirms.', style: T.small),
+          Text(_total == 0 ? 'Nothing to pay. This wash is free.' : AppScope.read(context).wallet?.open != true ? 'No payment is taken in the app.' : 'You can pay after the car wash confirms.', style: T.small),
         ],
       ),
     );

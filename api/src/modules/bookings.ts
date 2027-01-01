@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Db, Deps } from '../lib/context.ts';
 import { inTransaction } from '../lib/context.ts';
 import { ApiError, notFound } from '../lib/errors.ts';
+import { stampCards } from '../lib/loyalty.ts';
 import { rateLimit } from '../lib/rateLimit.ts';
 import { settings } from '../lib/settings.ts';
 import { MINUTE, formatNairobi, nairobiDate } from '../lib/time.ts';
@@ -31,11 +32,12 @@ export const slotTaken = () => new ApiError(409, 'SLOT_UNAVAILABLE', 'That time 
 export const isOverlap = (e: unknown) => (e as { constraint?: string }).constraint === 'bookings_no_bay_overlap';
 
 const SELECT = `
-  SELECT k.id, k.reference, k.source, k.status, k.starts_at AS "startsAt", k.ends_at AS "endsAt", k.total_kes AS "totalKes",
+  SELECT k.id, k.reference, k.source, k.status, k.starts_at AS "startsAt", k.ends_at AS "endsAt", k.total_kes AS "totalKes", k.reward_kes AS "rewardKes",
     k.registration, k.vehicle_label AS "vehicleLabel", k.cancel_reason AS "cancelReason", k.created_at AS "createdAt",
     k.location_id AS "providerId", b.name AS "providerName", b.phone AS "providerPhone", l.area, l.address, l.lat, l.lng,
     l.photo_path AS "photoPath",
     l.cancel_cutoff_minutes, l.reschedule_cutoff_minutes,
+    (SELECT json_build_object('stars', v.stars, 'comment', v.comment, 'reply', v.reply) FROM reviews v WHERE v.booking_id = k.id) AS review,
     EXISTS (SELECT 1 FROM payout_accounts a WHERE a.business_id = b.id AND NOT a.test) AS live_payout,
     (SELECT json_agg(json_build_object('serviceId', s.service_id, 'name', s.name, 'kind', s.kind, 'priceKes', s.price_kes,
       'durationMinutes', s.duration_minutes) ORDER BY s.name) FROM booking_services s WHERE s.booking_id = k.id) AS services,
@@ -50,7 +52,7 @@ function present(row: any, deps: Deps) {
   const now = deps.now();
   const { cancel_cutoff_minutes: c, reschedule_cutoff_minutes: r, live_payout: livePayout, photoPath, ...rest } = row;
   // With a test key no money moves, so every car wash can be tried.
-  return { ...rest, payInApp: !!deps.payments && (deps.payments.test || livePayout), photoUrl: photoPath ? deps.storage.url(photoPath) : null, canCancel: mayChange(row.status, row.startsAt, c, now), canReschedule: mayChange(row.status, row.startsAt, r, now) };
+  return { ...rest, payInApp: row.totalKes > 0 && !!deps.payments && (deps.payments.test || livePayout), photoUrl: photoPath ? deps.storage.url(photoPath) : null, canCancel: mayChange(row.status, row.startsAt, c, now), canReschedule: mayChange(row.status, row.startsAt, r, now) };
 }
 
 export async function addEvent(db: Db, e: { bookingId: string; type?: string; from: string | null; to: string; actor: string; role: string; details?: object; at: Date }) {
@@ -87,7 +89,7 @@ export function bookingRoutes(deps: Deps) {
     const input = z.object({
       providerId: z.uuid(), vehicleId: z.uuid(), serviceIds: z.array(z.uuid()).min(1, 'Choose a service.').max(10),
       startsAt: z.iso.datetime({ offset: true }).transform((v) => new Date(v)),
-      expectedTotalKes: z.number().int().nonnegative(), requestKey: z.uuid(),
+      expectedTotalKes: z.number().int().nonnegative(), requestKey: z.uuid(), useReward: z.boolean().default(false),
     }).parse(req.body);
     await rateLimit(deps, `book:${userId}`, 20, 600);
     const now = deps.now(), rules = await settings(deps);
@@ -116,7 +118,16 @@ export function bookingRoutes(deps: Deps) {
       if (services.length !== serviceIds.length) {
         throw new ApiError(409, 'SERVICE_UNAVAILABLE', "A service you chose isn't available for this vehicle.");
       }
-      const total = services.reduce((n, s) => n + s.price_kes, 0);
+      const full = services.reduce((n, s) => n + s.price_kes, 0);
+      let reward = 0;
+      if (input.useReward) {
+        // One at a time for each customer, so two bookings at different branches cannot use the same free wash.
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`reward:${userId}:${loc.business_id}`]);
+        const card = (await stampCards(db, userId, loc.business_id))[0];
+        if (!card?.freeWashes) throw new ApiError(409, 'NO_REWARD', "You don't have a free wash here right now.");
+        reward = Math.min(full, card.maxKes);
+      }
+      const total = full - reward;
       if (total !== input.expectedTotalKes) {
         throw new ApiError(409, 'PRICE_CHANGED', `The price is now KES ${total.toLocaleString('en-KE')}. Please review it before booking.`, { totalKes: total });
       }
@@ -129,10 +140,10 @@ export function bookingRoutes(deps: Deps) {
       const reference = await newReference(db);
       const bookingId = (await db.query(
         `INSERT INTO bookings (reference, source, location_id, bay_id, customer_id, vehicle_id, registration, vehicle_label, category_id,
-           status, starts_at, ends_at, total_kes, request_key, created_at)
-         VALUES ($1,'app',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+           status, starts_at, ends_at, total_kes, request_key, created_at, reward_kes)
+         VALUES ($1,'app',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [reference, loc.id, bay, userId, vehicle.id, vehicle.registration, `${vehicle.make} ${vehicle.model}`, vehicle.category_id,
-          status, input.startsAt, endsAt, total, input.requestKey, now])).rows[0].id as string;
+          status, input.startsAt, endsAt, total, input.requestKey, now, reward])).rows[0].id as string;
       for (const s of services) {
         await db.query('INSERT INTO booking_services (booking_id, service_id, name, kind, price_kes, duration_minutes) VALUES ($1,$2,$3,$4,$5,$6)',
           [bookingId, s.id, s.name, s.kind, s.price_kes, s.duration_minutes]);

@@ -9,13 +9,17 @@ import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/common.dart';
 import '../widgets/photos.dart';
+import '../widgets/stars.dart';
 import 'home.dart';
 import 'review.dart';
+import 'reviews.dart';
 import 'vehicles.dart';
 
 class ProviderScreen extends StatefulWidget {
-  const ProviderScreen({super.key, required this.id, this.preview});
+  const ProviderScreen({super.key, required this.id, this.preview, this.again});
   final String id;
+  /// A past booking to repeat: its vehicle and services start chosen.
+  final Booking? again;
   final Provider? preview;
   @override
   State<ProviderScreen> createState() => _ProviderScreenState();
@@ -30,7 +34,10 @@ class _ProviderScreenState extends State<ProviderScreen> {
   final _chosen = <String>{};
   DateTime? _time;
   Object? _error;
-  bool _started = false;
+  bool _started = false, _saved = false;
+  late Booking? _again = widget.again;
+  StampCard? _card;
+  List<Review> _reviews = [];
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -50,14 +57,47 @@ class _ProviderScreenState extends State<ProviderScreen> {
         _vehicles = [for (final x in (v as Json)['items'] as List) Vehicle(x as Json)];
         if (!_vehicles.any((x) => x.id == _vehicleId)) _vehicleId = _vehicles.firstOrNull?.id;
         _chosen.retainWhere((id) => _p!.services.any((s) => s.id == id));
+        if (_again case final b?) {
+          _again = null;
+          _vehicleId = _vehicles.where((v) => v.registration == b.registration).firstOrNull?.id ?? _vehicleId;
+          // Services the car wash has stopped offering, or no longer does for this vehicle, are left out.
+          _chosen.addAll([for (final s in _p!.services) if (b.services.any((x) => x.serviceId == s.id) && _price(s) != null) s.id]);
+        }
       });
       _slots.currentState?.reload();
+      _extras();
     } on ParallelWaitError catch (e) {
       final errors = e.errors as (Object?, Object?);
       if (mounted) setState(() => _error = _root(errors.$1 ?? errors.$2));
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  /// Reviews, stamps and the heart. The page works without them, so a failure here stays quiet.
+  Future<void> _extras() async {
+    Future<Json?> ask(String path, {bool auth = true}) async { try { return await _app.api.get(path, auth: auth) as Json; } on ApiException { return null; } }
+    final p = _p!;
+    final (fav, card, reviews) = await (
+      ask('/v1/favourites'),
+      p.loyaltyEvery == null ? Future<Json?>.value() : ask('/v1/providers/${p.id}/loyalty'),
+      p.reviewCount == 0 ? Future<Json?>.value() : ask('/v1/providers/${p.id}/reviews', auth: false),
+    ).wait;
+    if (!mounted) return;
+    setState(() {
+      if (fav != null) _saved = (fav['items'] as List).any((x) => (x as Json)['id'] == p.id);
+      _card = card?['card'] == null ? null : StampCard(card!['card'] as Json);
+      _reviews = [for (final x in (reviews?['items'] as List? ?? const []).take(3)) Review(x as Json)];
+    });
+  }
+
+  Future<void> _save() async {
+    final on = !_saved;
+    setState(() => _saved = on);
+    try {
+      on ? await _app.api.put('/v1/favourites/${widget.id}', {}) : await _app.api.delete('/v1/favourites/${widget.id}');
+      if (mounted) toast(context, on ? 'Added to favourites.' : 'Removed from favourites.');
+    } on ApiException catch (e) { if (mounted) { setState(() => _saved = !on); toast(context, e.message); } }
   }
 
   static Object _root(Object? e) => switch (e) { AsyncError(:final error) => error, null => 'error', _ => e };
@@ -78,7 +118,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
   }
 
   Future<void> _review() async {
-    final result = await Navigator.push(context, screenRoute<ReviewResult>(ReviewScreen(provider: _p!, vehicle: _vehicle!, services: _picked, startsAt: _time!)));
+    final result = await Navigator.push(context, screenRoute<ReviewResult>(ReviewScreen(provider: _p!, vehicle: _vehicle!, services: _picked, startsAt: _time!, card: _card)));
     if (!mounted || result == null) return;
     setState(() => _time = null);
     _load();
@@ -91,14 +131,17 @@ class _ProviderScreenState extends State<ProviderScreen> {
     final total = p == null ? 0 : _picked.fold(0, (n, s) => n + (_price(s) ?? 0));
     return Scaffold(
       body: SafeArea(bottom: false, child: ListView(padding: EdgeInsets.only(bottom: p == null ? pageEnd(context) : Space.xl), children: [
-        const Padding(padding: EdgeInsets.symmetric(horizontal: Space.md), child: WashHeader()),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: Space.md), child: WashHeader(trailing: RoundIcon(_saved ? I.heartOn : I.heart, label: _saved ? 'Remove from favourites' : 'Add to favourites', onTap: _save))),
         PhotoGallery(look?.photoUrls ?? const [], heroTag: 'photo-${widget.id}'),
         Padding(padding: const EdgeInsets.all(Space.md), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (look != null) _Title(look),
+          if (look != null) _Title(look, onReviews: () => Navigator.push(context, screenRoute(ReviewsScreen(look)))),
           if (_error != null && p == null) StatePanel.error(_error!, _load)
           else if (p == null) const Padding(padding: EdgeInsets.only(top: Space.lg), child: SkeletonList(height: 72, count: 4))
           else ...[
             if (p.description != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(p.description!, style: T.body)),
+            if (p.amenities.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
+              for (final a in p.amenities) Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: C.soft, borderRadius: BorderRadius.circular(Radii.pill)), child: Text(amenityNames[a] ?? a, style: T.label))])),
+            if (_card case final c?) Padding(padding: const EdgeInsets.only(top: Space.md), child: LoyaltyCardView(c)),
             const Divider(height: Space.xl, color: C.border),
             const SectionTitle('Your vehicle'),
             _vehicles.isEmpty
@@ -116,6 +159,10 @@ class _ProviderScreenState extends State<ProviderScreen> {
             else SlotPicker(key: _slots, windowDays: p.bookingWindowDays, value: _time, reloadKey: _chosen.join(), onChanged: (t) => setState(() => _time = t),
                 load: (day) => _app.api.get('/v1/providers/${p.id}/slots', auth: false, query: {'date': isoDate(day), 'serviceIds': _chosen.join(',')})),
             const Divider(height: Space.xl, color: C.border),
+            if (_reviews.isNotEmpty) ...[
+              SectionTitle('Reviews', trailing: TextButton(onPressed: () => Navigator.push(context, screenRoute(ReviewsScreen(p))), child: Text('See all ${p.reviewCount}', style: T.label.copyWith(fontWeight: FontWeight.w700)))),
+              for (final r in _reviews) ReviewTile(r), const SizedBox(height: Space.sm),
+            ],
             BookingTerms(p),
           ],
         ])),
@@ -139,13 +186,15 @@ class _ProviderScreenState extends State<ProviderScreen> {
 }
 
 class _Title extends StatelessWidget {
-  const _Title(this.p);
+  const _Title(this.p, {required this.onReviews});
   final Provider p;
+  final VoidCallback onReviews;
   @override
   Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Semantics(header: true, child: Text(p.name, style: T.title)), const SizedBox(height: 6),
           PlaceLine(area: p.address, km: p.distanceKm),
+          if (p.rating != null) InkWell(onTap: onReviews, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 40), child: Align(alignment: Alignment.centerLeft, widthFactor: 1, child: RatingLine(p)))),
           if (p.verifiedAt != null) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [
             const Icon(I.verified, size: 16, color: C.successText), const SizedBox(width: 6),
             Expanded(child: Text('Business details checked ${shortDate(p.verifiedAt!)}', style: T.caption)),
@@ -186,6 +235,19 @@ class _ServiceTile extends StatelessWidget {
           ]),
         ),
       );
+}
+
+class LoyaltyCardView extends StatelessWidget {
+  const LoyaltyCardView(this.c, {super.key, this.title, this.onTap});
+  final StampCard c;
+  final String? title;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) => AppCard(onTap: onTap, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title ?? 'Loyalty card', style: T.strong), const SizedBox(height: 12), StampRow(c), const SizedBox(height: 12),
+        Text(c.freeWashes > 0 ? (c.freeWashes == 1 ? 'You have a free wash, worth up to ${kes(c.maxKes)}. Use it when you book.' : 'You have ${c.freeWashes} free washes, each worth up to ${kes(c.maxKes)}.')
+            : '${c.every - c.stamps} more ${c.every - c.stamps == 1 ? 'wash' : 'washes'} for a free one, worth up to ${kes(c.maxKes)}.', style: T.small),
+      ]));
 }
 
 String cutoffText(String what, int? m) => m == null ? 'To $what, call the car wash.' : m == 0 ? 'You can $what until your start time.' : 'You can $what up to ${minutes(m)} before.';

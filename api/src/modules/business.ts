@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { AMENITIES, KINDS } from '../lib/catalogue.ts';
 import { audit } from '../lib/audit.ts';
 import type { Db, Deps } from '../lib/context.ts';
 import { inTransaction } from '../lib/context.ts';
@@ -31,12 +32,13 @@ const location = z.object({
 const rules = z.object({
   confirmationMode: z.enum(['instant', 'manual']), slotIntervalMinutes: z.number().int().min(5).max(240), bookingWindowDays: z.number().int().min(1).max(90),
   cancelCutoffMinutes: z.number().int().min(0).max(10_080).nullable(), rescheduleCutoffMinutes: z.number().int().min(0).max(10_080).nullable(), active: z.boolean(),
+  amenities: z.array(z.enum(AMENITIES)).max(AMENITIES.length).transform((a) => [...new Set(a)]).optional(),
 });
 const hours = z.array(z.object({ weekday: z.number().int().min(0).max(6), opens: time, closes: time })
   .refine((h) => h.closes > h.opens, 'Closing time must be after opening time.')).max(7)
   .refine((all) => new Set(all.map((h) => h.weekday)).size === all.length, 'Each day can appear once.');
 const service = z.object({
-  kind: z.enum(['exterior', 'interior', 'full', 'detailing', 'waxing', 'polishing', 'upholstery', 'other']),
+  kind: z.enum(KINDS),
   name: text('the service name', 60), inclusions: text("what's included", 200),
   durationMinutes: z.number().int().min(5, 'Use at least 5 minutes.').max(720), active: z.boolean().default(true),
   prices: z.array(z.object({ locationId: z.uuid(), categoryId: z.uuid(), priceKes: z.number().int().min(1, 'Enter a price.').max(1_000_000) })).max(300),
@@ -47,8 +49,9 @@ export async function businessSetup(deps: Deps, businessId: string) {
   const q = async (sql: string) => (await deps.pool.query(sql, [businessId])).rows;
   const [[b], locations, services] = await Promise.all([
     q(`SELECT id, name, contact_name AS "contactName", phone, email, description, registration_number AS "registrationNumber", status,
-         review_note AS "reviewNote", last_reviewed_at AS "lastReviewedAt", submitted_at AS "submittedAt", created_at AS "createdAt" FROM businesses WHERE id = $1`),
-    q(`SELECT l.id, l.name, l.area, l.address, l.lat, l.lng, l.active, l.photo_path AS "photoPath", l.confirmation_mode AS "confirmationMode",
+         review_note AS "reviewNote", last_reviewed_at AS "lastReviewedAt", submitted_at AS "submittedAt", created_at AS "createdAt",
+         CASE WHEN loyalty_every IS NOT NULL THEN json_build_object('every', loyalty_every, 'maxKes', loyalty_max_kes) END AS loyalty FROM businesses WHERE id = $1`),
+    q(`SELECT l.id, l.name, l.area, l.address, l.lat, l.lng, l.active, l.amenities, l.photo_path AS "photoPath", l.confirmation_mode AS "confirmationMode",
          l.slot_interval_minutes AS "slotIntervalMinutes", l.booking_window_days AS "bookingWindowDays",
          l.cancel_cutoff_minutes AS "cancelCutoffMinutes", l.reschedule_cutoff_minutes AS "rescheduleCutoffMinutes",
          coalesce((SELECT json_agg(json_build_object('weekday', weekday, 'opens', to_char(opens,'HH24:MI'), 'closes', to_char(closes,'HH24:MI')) ORDER BY weekday)
@@ -116,6 +119,16 @@ export function businessRoutes(deps: Deps) {
       [m.businessId, b.name, b.contactName, b.phone, b.email ?? null, b.description || null, b.registrationNumber || null]);
     res.json(await setup(m.businessId, m.role));
   });
+  /** Turning it on again starts everyone from zero. Changing the numbers keeps the stamps. */
+  r.put('/business/:id/loyalty', auth, async (req, res) => {
+    const m = await member(deps.pool, req, { business: id(req.params.id) }, 'money');
+    const v = z.object({ every: z.number().int().min(2, 'Use 2 or more.').max(20, 'Use 20 or fewer.'), maxKes: z.number().int().min(50, 'Use KES 50 or more.').max(100_000, 'Use KES 100,000 or less.') }).nullable().parse(req.body.loyalty ?? null);
+    await inTransaction(deps.pool, async (db) => {
+      await db.query(`UPDATE businesses SET loyalty_since = CASE WHEN loyalty_every IS NULL AND $2::int IS NOT NULL THEN $4 ELSE loyalty_since END, loyalty_every = $2, loyalty_max_kes = $3 WHERE id = $1`, [m.businessId, v?.every ?? null, v?.maxKes ?? null, deps.now()]);
+      await audit(db, { actor: userOf(req).id, action: 'business.loyalty_changed', type: 'business', id: m.businessId, details: v ?? { off: true } });
+    });
+    res.json(await setup(m.businessId, m.role));
+  });
   r.post('/business/:id/submit', auth, async (req, res) => {
     const m = await member(deps.pool, req, { business: id(req.params.id) }, 'submit');
     const { missing } = await setup(m.businessId, m.role);
@@ -141,8 +154,8 @@ export function businessRoutes(deps: Deps) {
     const m = await member(deps.pool, req, { location: id(req.params.id) }, 'setup'), l = location.extend(rules.shape).parse(req.body);
     await deps.pool.query(
       `UPDATE business_locations SET name=$2, area=$3, address=$4, lat=$5, lng=$6, confirmation_mode=$7, slot_interval_minutes=$8, booking_window_days=$9,
-         cancel_cutoff_minutes=$10, reschedule_cutoff_minutes=$11, active=$12 WHERE id=$1`,
-      [req.params.id, l.name, l.area, l.address, l.lat, l.lng, l.confirmationMode, l.slotIntervalMinutes, l.bookingWindowDays, l.cancelCutoffMinutes, l.rescheduleCutoffMinutes, l.active]);
+         cancel_cutoff_minutes=$10, reschedule_cutoff_minutes=$11, active=$12, amenities=coalesce($13, amenities) WHERE id=$1`,
+      [req.params.id, l.name, l.area, l.address, l.lat, l.lng, l.confirmationMode, l.slotIntervalMinutes, l.bookingWindowDays, l.cancelCutoffMinutes, l.rescheduleCutoffMinutes, l.active, l.amenities ?? null]);
     res.json(await setup(m.businessId, m.role));
   });
   r.put('/business/locations/:id/hours', auth, async (req, res) => {

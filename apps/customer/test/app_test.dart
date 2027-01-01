@@ -15,6 +15,8 @@ import 'package:washout/data/picture.dart';
 import 'package:washout/data/unlock.dart';
 import 'package:washout/data/wallet.dart';
 import 'package:washout/main.dart';
+import 'package:washout/screens/reviews.dart';
+import 'package:washout/screens/providers.dart';
 import 'package:washout/screens/auth.dart';
 import 'package:washout/screens/bookings.dart';
 import 'package:washout/screens/card.dart';
@@ -621,6 +623,64 @@ void main() {
     phone(t, const Size(320, 640));
     final s = stateWith({'GET /v1/me': (_) => me}); await s.start();
     for (final x in [const Scaffold(body: ProfileScreen()), const PasswordScreen(), const DeleteAccountScreen(), const PhotoViewer(['/a.jpg', '/b.jpg'])]) {
+      await t.pumpWidget(host(s, x, scale: 2)); await t.pumpAndSettle(); expect(t.takeException(), null, reason: '$x'); await t.pumpWidget(const SizedBox());
+    }
+  });
+  testWidgets('book again starts with the same vehicle and services; the heart saves; a free wash lowers the price', (t) async {
+    phone(t, const Size(360, 1600));
+    final sent = <Json>[]; final saved = <String>[];
+    final card = {'name': 'Test Wash', 'providerId': 'p1', 'every': 5, 'maxKes': 300, 'stamps': 0, 'freeWashes': 1};
+    final s = stateWith({
+      'GET /v1/me': (_) => me, 'GET /v1/vehicles': (_) => {'items': [{...vehicle, 'id': 'v0', 'registration': 'KAA 001A'}, vehicle]},
+      'GET /v1/providers/p1': (_) => {...provider, 'rating': 4.5, 'reviewCount': 2, 'loyaltyEvery': 5, 'loyaltyMaxKes': 300, 'amenities': ['shop']},
+      'GET /v1/providers/p1/reviews': (_) => {'items': [{'id': 'r1', 'name': 'Brian K.', 'stars': 5, 'comment': 'Spotless', 'reply': 'Karibu', 'createdAt': '2027-01-01T05:00:00.000Z'}], 'total': 2, 'average': 4.5, 'counts': [0, 0, 0, 1, 1]},
+      'GET /v1/providers/p1/loyalty': (_) => {'card': card}, 'GET /v1/providers/p1/slots': (_) => {'slots': [{'startsAt': '2027-01-04T05:00:00.000Z', 'available': true}]},
+      'PUT /v1/favourites/p1': (_) { saved.add('on'); return http.Response('', 204); }, 'DELETE /v1/favourites/p1': (_) => reply({'error': {'code': 'X', 'message': 'Try later.'}}, 500),
+      'POST /v1/bookings': (r) { sent.add(jsonDecode(r.body) as Json); return {...booking('confirmed'), 'totalKes': 50, 'rewardKes': 300}; },
+    });
+    await s.start();
+    final past = Booking({...booking('collected'), 'services': [{'serviceId': 's1', 'name': 'Exterior wash', 'kind': 'exterior', 'priceKes': 350}, {'serviceId': 'gone', 'name': 'Old', 'kind': 'other', 'priceKes': 1}]});
+    await t.pumpWidget(host(s, ProviderScreen(id: 'p1', again: past))); await t.pumpAndSettle();
+    expect(find.text('KDL 123A • Saloon'), findsOneWidget); expect(find.text('Mini mart'), findsOneWidget); expect(find.text('Spotless'), findsOneWidget); expect(find.textContaining('You have a free wash'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Add to favourites')); await t.pumpAndSettle(); expect(saved, ['on']); expect(find.bySemanticsLabel('Remove from favourites'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Remove from favourites')); await t.pumpAndSettle(); expect(find.bySemanticsLabel('Remove from favourites'), findsOneWidget, reason: 'it was not removed, so the heart stays');
+    await t.tap(find.text(timeOf(DateTime.parse('2027-01-04T05:00:00.000Z')))); await t.pumpAndSettle(); await t.tap(find.text('Book wash')); await t.pumpAndSettle();
+    expect(find.text('KES 50'), findsOneWidget); await t.tap(find.byType(Switch)); await t.pumpAndSettle(); expect(find.text('KES 50'), findsNothing); await t.tap(find.byType(Switch)); await t.pumpAndSettle();
+    await t.drag(find.byType(SwipeButton), const Offset(400, 0)); await t.pumpAndSettle();
+    expect((sent.single['useReward'], sent.single['expectedTotalKes'], sent.single['vehicleId'], sent.single['serviceIds'].toString()), (true, 50, 'v1', '[s1]'));
+  });
+  testWidgets('a finished wash can be rated once the stars are chosen, and not after the car wash replies', (t) async {
+    phone(t, const Size(360, 1100));
+    Json? sent; var b = {...booking('collected', path: ['collected']), 'review': null};
+    final s = stateWith({'GET /v1/me': (_) => me, 'GET /v1/bookings/b1': (_) => b, 'PUT /v1/bookings/b1/review': (r) { sent = jsonDecode(r.body) as Json; b = {...b, 'review': {...sent!, 'reply': null}}; return sent; }});
+    await s.start(); await t.pumpWidget(host(s, BookingScreen(id: 'b1', preview: Booking(b)))); await t.pump(const Duration(seconds: 1)); await t.pumpAndSettle();
+    await t.tap(find.text('How was your wash?')); await t.pumpAndSettle();
+    await t.tap(find.text('Save review')); await t.pumpAndSettle(); expect(sent, null);
+    await t.tap(find.bySemanticsLabel('4 stars')); await t.pumpAndSettle(); expect(find.text('Good'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'Quick'); await t.tap(find.text('Save review')); await t.pumpAndSettle(); expect(sent, {'stars': 4, 'comment': 'Quick'});
+    expect(find.text('Your review'), findsOneWidget); expect(find.text('Change'), findsOneWidget); expect(find.text('Book again'), findsOneWidget);
+    b = {...b, 'review': {'stars': 4, 'comment': 'Quick', 'reply': 'Asante'}}; s.touched(); await t.pumpAndSettle(); expect(find.text('Asante'), findsOneWidget); expect(find.text('Change'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('filters ask for every chosen service and what is on site', (t) async {
+    phone(t, const Size(360, 1700));
+    Map<String, String> asked = {};
+    final s = stateWith({'GET /v1/me': (_) => me, 'GET /v1/providers': (r) { asked = r.url.queryParameters; return {'items': []}; }}); await s.start();
+    await t.pumpWidget(host(s, const ProvidersScreen())); await t.pumpAndSettle();
+    await t.tap(find.text('Filters')); await t.pumpAndSettle();
+    for (final x in ['Carpet cleaning', 'Mat washing', '4 and up', 'Mini mart', 'Open now']) { await t.tap(find.text(x)); await t.pumpAndSettle(); }
+    await t.tap(find.text('Show results')); await t.pumpAndSettle();
+    expect((asked['services'], asked['minRating'], asked['amenities'], asked['openNow']), ('carpet,mats', '4.0', 'shop', 'true')); expect(find.text('Filters (5)'), findsOneWidget);
+    await t.tap(find.text('Clear filters')); await t.pumpAndSettle(); expect(asked.containsKey('services'), false); expect(find.text('Filters'), findsOneWidget);
+  });
+  testWidgets('review, favourites and rewards screens fit a small phone with double-size text', (t) async {
+    phone(t, const Size(320, 640));
+    final rated = {...provider, 'rating': 4.5, 'reviewCount': 1200, 'amenities': ['shop', 'parts']};
+    final s = stateWith({'GET /v1/me': (_) => me, 'GET /v1/favourites': (_) => {'items': [rated]},
+      'GET /v1/loyalty': (_) => {'items': [{'name': 'Test Wash', 'providerId': 'p1', 'every': 10, 'maxKes': 300, 'stamps': 3, 'freeWashes': 0}]},
+      'GET /v1/providers/p1/reviews': (_) => {'items': [{'id': 'r1', 'name': 'Brian K.', 'stars': 5, 'comment': 'Spotless', 'reply': 'Karibu', 'createdAt': '2027-01-01T05:00:00.000Z'}], 'total': 1200, 'average': 4.5, 'counts': [0, 0, 100, 500, 600]}});
+    await s.start();
+    for (final x in [const FavouritesScreen(), const RewardsScreen(), ReviewsScreen(Provider(rated)), RateScreen(Booking(booking('collected')))]) {
       await t.pumpWidget(host(s, x, scale: 2)); await t.pumpAndSettle(); expect(t.takeException(), null, reason: '$x'); await t.pumpWidget(const SizedBox());
     }
   });

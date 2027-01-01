@@ -15,6 +15,7 @@ import 'info.dart';
 import 'notifications.dart';
 import 'password.dart';
 import 'preview.dart';
+import 'reviews.dart';
 import 'vehicles.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -37,6 +38,7 @@ class ProfileScreen extends StatelessWidget {
       _Group([
         _Item(I.userOn, 'Account details', 'Name, phone, email and fingerprint', () => open(const AccountScreen())),
         _Item(I.car, 'My vehicles', 'Manage your saved vehicles', () => open(const VehiclesScreen())),
+        _Item(I.heart, 'Favourites', 'Car washes you saved', () => open(const FavouritesScreen())),
         _Item(I.bell, 'Notifications', 'See your booking updates', () => open(const NotificationsScreen())),
       ]),
       const SizedBox(height: Space.md),

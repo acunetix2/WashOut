@@ -14,6 +14,7 @@ const CAN = {
   suspend: ['admin', 'support'],
   bookings: ['admin', 'finance', 'support'],
   cancel: ['admin', 'support'],
+  reviews: ['admin', 'support'],
   controls: ['admin'],
   status: ['admin', 'support'],
   team: ['admin'],

@@ -32,6 +32,22 @@ class Service {
   int get fromPrice => prices.values.reduce((a, b) => a < b ? a : b);
 }
 
+class Review {
+  Review(Json j) : id = j['id'] ?? '', name = j['name'] ?? '', stars = j['stars'], comment = j['comment'], reply = j['reply'], at = j['createdAt'] == null ? null : DateTime.parse(j['createdAt']);
+  final String id, name;
+  final int stars;
+  final String? comment, reply;
+  final DateTime? at;
+}
+
+/// A customer's loyalty card at one car wash business.
+class StampCard {
+  StampCard(Json j) : name = j['name'], providerId = j['providerId'], every = j['every'], maxKes = j['maxKes'], stamps = j['stamps'], freeWashes = j['freeWashes'];
+  final String name;
+  final String? providerId;
+  final int every, maxKes, stamps, freeWashes;
+}
+
 class Provider {
   Provider(Json j)
       : id = j['id'], name = j['name'], area = j['area'], address = j['address'], phone = j['phone'], description = j['description'],
@@ -41,17 +57,20 @@ class Provider {
         verifiedAt = j['verifiedAt'] == null ? null : DateTime.parse(j['verifiedAt']), fromPriceKes = j['fromPriceKes'],
         kinds = [...?(j['kinds'] as List?)?.cast<String>()], bookingWindowDays = j['bookingWindowDays'],
         manualConfirmation = j['confirmationMode'] == 'manual', cancelCutoff = j['cancelCutoffMinutes'],
-        rescheduleCutoff = j['rescheduleCutoffMinutes'], photoUrls = (j['photoUrls'] as List?)?.cast<String>() ?? [?j['photoUrl'] as String?], services = _list(j['services'], Service.new);
+        rating = (j['rating'] as num?)?.toDouble(), reviewCount = j['reviewCount'] ?? 0, loyaltyEvery = j['loyaltyEvery'], loyaltyMaxKes = j['loyaltyMaxKes'],
+        amenities = [...?(j['amenities'] as List?)?.cast<String>()], rescheduleCutoff = j['rescheduleCutoffMinutes'], photoUrls = (j['photoUrls'] as List?)?.cast<String>() ?? [?j['photoUrl'] as String?], services = _list(j['services'], Service.new);
   final String id, name, area, address, phone;
   final String? description, photoUrl, opens, closes;
   final double lat, lng;
-  final double? distanceKm;
+  final double? distanceKm, rating;
+  final int reviewCount;
+  final int? loyaltyEvery, loyaltyMaxKes;
   final bool openNow, manualConfirmation;
   final DateTime? verifiedAt;
   final int? fromPriceKes, cancelCutoff, rescheduleCutoff;
   final int bookingWindowDays;
   /// The cover comes first.
-  final List<String> kinds, photoUrls;
+  final List<String> kinds, photoUrls, amenities;
   final List<Service> services;
 }
 
@@ -62,7 +81,8 @@ class Slot {
 }
 
 class BookedService {
-  BookedService(Json j) : name = j['name'], kind = j['kind'], priceKes = j['priceKes'];
+  BookedService(Json j) : serviceId = j['serviceId'], name = j['name'], kind = j['kind'], priceKes = j['priceKes'];
+  final String? serviceId;
   final String name, kind;
   final int priceKes;
 }
@@ -80,12 +100,14 @@ class Booking {
         vehicleLabel = j['vehicleLabel'], cancelReason = j['cancelReason'], providerId = j['providerId'],
         providerName = j['providerName'], providerPhone = j['providerPhone'], area = j['area'], address = j['address'],
         lat = (j['lat'] as num).toDouble(), lng = (j['lng'] as num).toDouble(), photoUrl = j['photoUrl'],
-        canCancel = j['canCancel'], canReschedule = j['canReschedule'], payInApp = j['payInApp'] ?? true,
+        canCancel = j['canCancel'], canReschedule = j['canReschedule'], payInApp = j['payInApp'] ?? true, rewardKes = j['rewardKes'] ?? 0, review = j['review'] == null ? null : Review(j['review'] as Json),
         services = _list(j['services'], BookedService.new), events = _list(j['events'], BookingEvent.new);
   final String id, reference, status, registration, vehicleLabel, providerId, providerName, providerPhone, area, address;
   final String? cancelReason, photoUrl;
   final DateTime startsAt, endsAt;
-  final int totalKes;
+  /// What is left to pay, after any free wash.
+  final int totalKes, rewardKes;
+  final Review? review;
   final double lat, lng;
 
   /// Whether this car wash can be paid in the app.

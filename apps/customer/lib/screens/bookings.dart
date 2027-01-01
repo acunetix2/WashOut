@@ -10,8 +10,10 @@ import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
+import '../widgets/stars.dart';
 import 'notifications.dart';
 import 'provider_detail.dart';
+import 'reviews.dart';
 import 'shell.dart';
 import 'vehicles.dart';
 import 'wallet.dart';
@@ -55,6 +57,9 @@ class _BookingsScreenState extends State<BookingsScreen> {
       );
 }
 
+/// Opens the car wash with this booking's vehicle and services already chosen.
+void bookAgain(BuildContext context, Booking b) => Navigator.push(context, screenRoute(ProviderScreen(id: b.providerId, again: b)));
+
 class _BookingCard extends StatelessWidget {
   const _BookingCard(this.b);
   final Booking b;
@@ -80,6 +85,7 @@ class _BookingCard extends StatelessWidget {
         const SizedBox(height: Space.md),
         Row(children: [
           Expanded(child: WashButton(b.isInProgress ? 'View status' : 'View details', compact: true, look: ButtonLook.outline, onPressed: open)),
+          if (b.isDone || b.isCancelled) ...[const SizedBox(width: 12), Expanded(child: WashButton('Book again', compact: true, onPressed: () => bookAgain(context, b)))],
           if (b.canReschedule) ...[const SizedBox(width: 12), Expanded(child: WashButton('Reschedule', compact: true, onPressed: () => Navigator.push(context, screenRoute(RescheduleScreen(b)))))],
         ]),
       ]),
@@ -152,12 +158,14 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
     final b = _b;
     return WashPage(
       title: b == null ? 'Booking' : b.providerName, subtitle: b?.reference, onRefresh: _load,
-      footer: b?.canReschedule == true ? WashButton('Reschedule', onPressed: () => Navigator.push(context, screenRoute(RescheduleScreen(b!)))) : null,
+      footer: b?.canReschedule == true ? WashButton('Reschedule', onPressed: () => Navigator.push(context, screenRoute(RescheduleScreen(b!))))
+          : b != null && (b.isDone || b.isCancelled) ? WashButton('Book again', icon: I.calendar, onPressed: () => bookAgain(context, b)) : null,
       children: [
         if (b == null) _error == null ? const SkeletonList() : StatePanel.error(_error!, _load)
         else ...[
           if (_error != null) InlineError(messageOf(_error!)),
           BookingPayment(b),
+          if (b.isDone) _YourReview(b),
           AppCard(child: StatusTimeline(b)),
           const SizedBox(height: Space.md),
           const SectionTitle('Details'),
@@ -166,6 +174,7 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
             DetailRow(I.car, 'Vehicle', '${b.vehicleLabel}\n${b.registration}'), DetailRow(I.pin, 'Address', b.address),
             const Divider(color: C.border),
             for (final s in b.services) DetailRow(kindIcon(s.kind), s.name, kes(s.priceKes)),
+            if (b.rewardKes > 0) DetailRow(I.gift, 'Free wash', '-${kes(b.rewardKes)}'),
             const Divider(color: C.border),
             MergeSemantics(child: Row(children: [Expanded(child: Text('Total', style: T.strong)), Text(kes(b.totalKes), style: T.title)])),
           ])),
@@ -179,6 +188,26 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
         ],
       ],
     );
+  }
+}
+
+class _YourReview extends StatelessWidget {
+  const _YourReview(this.b);
+  final Booking b;
+  @override
+  Widget build(BuildContext context) {
+    final r = b.review;
+    void open() => Navigator.push(context, screenRoute(RateScreen(b)));
+    if (r == null) {
+      // The server closes reviews 30 days after the wash.
+      if (DateTime.now().difference(b.events.lastOrNull?.at ?? b.endsAt).inDays >= 30) return const SizedBox();
+      return Padding(padding: const EdgeInsets.only(bottom: Space.md), child: AppCard(onTap: open, child: Row(children: [const Icon(I.starOn, size: 28, color: C.primary), const SizedBox(width: Space.md),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('How was your wash?', style: T.strong), Text('Leave a review for other drivers', style: T.small)])), const Icon(I.right, size: 20, color: C.heading)])));
+    }
+    return Padding(padding: const EdgeInsets.only(bottom: Space.md), child: AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [Expanded(child: Text('Your review', style: T.strong)), if (r.reply == null) TextButton(onPressed: open, child: Text('Change', style: T.label))]),
+      Align(alignment: Alignment.centerLeft, child: Stars(r.stars)), if (r.comment != null) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(r.comment!, style: T.body)), if (r.reply != null) ReviewReply(r.reply!),
+    ])));
   }
 }
 

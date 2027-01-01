@@ -21,6 +21,7 @@ import { paymentRoutes } from './modules/payments.ts';
 import { payoutRoutes } from './modules/payouts.ts';
 import { notificationRoutes } from './modules/notifications.ts';
 import { providerRoutes } from './modules/providers.ts';
+import { reviewRoutes } from './modules/reviews.ts';
 import { vehicleRoutes } from './modules/vehicles.ts';
 
 export function createApp(deps: Deps) {
@@ -58,7 +59,7 @@ export function createApp(deps: Deps) {
     if (s.maintenance) throw new ApiError(503, 'MAINTENANCE', s.maintenanceMessage || 'WashOut is being updated. Please try again soon.');
     next();
   });
-  app.use('/v1', paymentRoutes(deps), authRoutes(deps, auth), vehicleRoutes(deps), providerRoutes(deps), bookingRoutes(deps), notificationRoutes(deps),
+  app.use('/v1', paymentRoutes(deps), authRoutes(deps, auth), vehicleRoutes(deps), providerRoutes(deps), bookingRoutes(deps), reviewRoutes(deps), notificationRoutes(deps),
     businessBookingRoutes(deps), businessRoutes(deps), payoutRoutes(deps, auth), adminRoutes(deps), adminOpsRoutes(deps), adminSystemRoutes(deps));
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Not found.')));
 

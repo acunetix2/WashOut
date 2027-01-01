@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Db, Deps } from '../lib/context.ts';
 import { inTransaction } from '../lib/context.ts';
 import { ApiError, notFound } from '../lib/errors.ts';
+import { stampCards } from '../lib/loyalty.ts';
 import { phoneSchema } from '../lib/phone.ts';
 import { MINUTE, addDays, formatNairobi, nairobiDate } from '../lib/time.ts';
 import { requireUser, userOf } from './auth.ts';
@@ -25,7 +26,7 @@ const updateText: Partial<Record<Status, [string, (name: string, ref: string) =>
 
 // Contact details are for staff who deal with customers, not for wash-bay staff (PRD 6.4).
 const SELECT = `
-  SELECT k.id, k.reference, k.source, k.status, k.starts_at AS "startsAt", k.ends_at AS "endsAt", k.total_kes AS "totalKes", k.registration, k.vehicle_label AS "vehicleLabel",
+  SELECT k.id, k.reference, k.source, k.status, k.starts_at AS "startsAt", k.ends_at AS "endsAt", k.total_kes AS "totalKes", k.reward_kes AS "rewardKes", k.registration, k.vehicle_label AS "vehicleLabel",
     c.name AS "categoryName", v.notes AS "vehicleNotes", k.cancel_reason AS "cancelReason", k.location_id AS "locationId", l.name AS "locationName", l.business_id AS "businessId",
     k.bay_id AS "bayId", w.name AS "bayName", k.assigned_staff_id AS "assignedStaffId",
     (SELECT coalesce(p.full_name, nullif(u.name,''), 'Staff member') FROM business_staff s JOIN users u ON u.id = s.user_id LEFT JOIN customer_profiles p ON p.user_id = u.id WHERE s.id = k.assigned_staff_id) AS "assignedTo",
@@ -75,7 +76,7 @@ export function businessBookingRoutes(deps: Deps) {
     const m = await member(deps.pool, req, { booking: id }, 'work');
     const sms = await inTransaction(deps.pool, async (db) => {
       const b = (await db.query(
-        `SELECT k.*, z.name FROM bookings k JOIN business_locations l ON l.id = k.location_id JOIN businesses z ON z.id = l.business_id WHERE k.id = $1 FOR UPDATE OF k`, [id])).rows[0];
+        `SELECT k.*, z.name, z.id AS business_id FROM bookings k JOIN business_locations l ON l.id = k.location_id JOIN businesses z ON z.id = l.business_id WHERE k.id = $1 FOR UPDATE OF k`, [id])).rows[0];
       if (m.role === 'wash_bay' && !WASH_BAY_CAN_SET.includes(status)) throw new ApiError(403, 'NOT_ALLOWED', "Your role can't make this change.");
       if (!TRANSITIONS[b.status as Status].includes(status)) {
         throw new ApiError(409, 'INVALID_STATUS_CHANGE', 'Someone already updated this booking. Check its status.', { current: b.status });
@@ -84,7 +85,11 @@ export function businessBookingRoutes(deps: Deps) {
       await db.query('UPDATE bookings SET status = $2, cancel_reason = $3 WHERE id = $1', [id, status, status === 'cancelled' ? reason : null]);
       await addEvent(db, { bookingId: id, from: b.status, to: status, actor: userId, role: m.role, details: reason ? { reason } : {}, at: deps.now() });
       const text = updateText[status];
-      return text && b.customer_id ? notify(db, b.customer_id, id, text[0], text[1](b.name, b.reference)) : null;
+      if (!text || !b.customer_id) return null;
+      // Said only for the wash that filled the card, not again while the free wash waits.
+      const card = status === 'collected' && b.reward_kes === 0 ? (await stampCards(db, b.customer_id, b.business_id))[0] : undefined;
+      const earned = card && card.freeWashes > 0 && card.stamps === 0 ? ` You have earned a free wash, worth up to KES ${card.maxKes.toLocaleString('en-KE')}.` : '';
+      return notify(db, b.customer_id, id, text[0], text[1](b.name, b.reference) + earned);
     });
     await deliver(deps, sms);
     res.json(await one(userId, id));

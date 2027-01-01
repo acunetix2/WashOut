@@ -124,7 +124,7 @@ export function adminSystemRoutes(deps: Deps) {
       deps.pool.query(
         `SELECT a.id, a.action, a.target_type AS "targetType", a.target_id AS "targetId", a.reason, a.details, a.created_at AS at, a.actor_user_id IS NULL AS system,
            CASE WHEN u.status = 'deleted' THEN 'Deleted account' ELSE ${NAME} END AS by,
-           CASE a.target_type WHEN 'business' THEN (SELECT name FROM businesses WHERE id::text = a.target_id) WHEN 'booking' THEN (SELECT reference FROM bookings WHERE id::text = a.target_id)
+           CASE a.target_type WHEN 'business' THEN (SELECT name FROM businesses WHERE id::text = a.target_id) WHEN 'booking' THEN (SELECT reference FROM bookings WHERE id::text = a.target_id) WHEN 'review' THEN (SELECT reference FROM bookings WHERE id::text = a.target_id)
              WHEN 'vehicle_type' THEN (SELECT name FROM vehicle_categories WHERE id::text = a.target_id) WHEN 'user' THEN (SELECT nullif(name, '') FROM users WHERE id::text = a.target_id) END AS target
          FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN customer_profiles p ON p.user_id = u.id
          WHERE ($1::text IS NULL OR a.target_type = $1) ORDER BY a.id DESC LIMIT ${PAGE} OFFSET $2`, [f.type ?? null, (f.page - 1) * PAGE]),

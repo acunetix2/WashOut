@@ -37,6 +37,9 @@ export async function deleteAccount(db: Db, userId: string, now: Date): Promise<
 
   await db.query(`DELETE FROM admin_notes WHERE target_type = 'user' AND target_id = $1`, [userId]);
   await db.query('DELETE FROM notifications WHERE user_id = $1', [userId]);
+  await db.query('DELETE FROM favourites WHERE user_id = $1', [userId]);
+  // The stars stay in the car wash's score. What the person wrote goes.
+  await db.query('UPDATE reviews SET comment = NULL WHERE customer_id = $1', [userId]);
   await db.query('DELETE FROM vehicles v WHERE customer_id = $1 AND NOT EXISTS (SELECT 1 FROM bookings WHERE vehicle_id = v.id)', [userId]);
   await db.query(`UPDATE vehicles SET registration = '', make = '', model = '', notes = NULL, is_primary = false, archived_at = coalesce(archived_at, $2) WHERE customer_id = $1`, [userId, now]);
   await db.query('UPDATE payments SET phone = NULL WHERE customer_id = $1', [userId]);

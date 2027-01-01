@@ -10,6 +10,7 @@ import '../widgets/brand.dart';
 import '../widgets/buttons.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
+import '../widgets/stars.dart';
 import 'notifications.dart';
 import 'provider_detail.dart';
 import 'providers.dart';
@@ -154,7 +155,7 @@ class _HomeCard extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p.name, style: T.strong.copyWith(fontWeight: FontWeight.w700)), const SizedBox(height: 4),
             PlaceLine(area: p.area, km: p.distanceKm), const SizedBox(height: 4),
-            PriceFrom(p.fromPriceKes!),
+            Wrap(spacing: 10, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [if (p.rating != null) RatingLine(p), PriceFrom(p.fromPriceKes!)]),
           ])),
           const Padding(padding: EdgeInsets.all(Space.sm), child: CircleAvatar(radius: 16, backgroundColor: C.soft, child: Icon(I.forward, size: 18, color: C.heading))),
         ]),

@@ -30,14 +30,17 @@ abstract final class I {
   static const fingerprint = IconData(0xe23e, fontFamily: 'PhosphorRegular'), mail = IconData(0xe218, fontFamily: 'PhosphorRegular'), lock = IconData(0xe2fa, fontFamily: 'PhosphorRegular');
   static const eye = IconData(0xe220, fontFamily: 'PhosphorRegular'), eyeOff = IconData(0xe224, fontFamily: 'PhosphorRegular'), card = IconData(0xe1d2, fontFamily: 'PhosphorFill');
   static const wallet = IconData(0xe68a, fontFamily: 'PhosphorRegular'), walletOn = IconData(0xe68a, fontFamily: 'PhosphorFill'), receipt = IconData(0xe3ec, fontFamily: 'PhosphorFill');
+  static const star = IconData(0xe46a, fontFamily: 'PhosphorRegular'), starOn = IconData(0xe46a, fontFamily: 'PhosphorFill'), heart = IconData(0xe2a8, fontFamily: 'PhosphorRegular'), heartOn = IconData(0xe2a8, fontFamily: 'PhosphorFill');
   static const gift = IconData(0xe276, fontFamily: 'PhosphorFill'), share = IconData(0xe408, fontFamily: 'PhosphorRegular'), refund = IconData(0xe038, fontFamily: 'PhosphorBold');
   static const directions = IconData(0xe39c, fontFamily: 'PhosphorRegular'), trash = IconData(0xe4a6, fontFamily: 'PhosphorRegular'), devices = IconData(0xeba4, fontFamily: 'PhosphorRegular'), photo = IconData(0xe2ca, fontFamily: 'PhosphorRegular');
 }
 
 const serviceKinds = {
   'exterior': 'Exterior wash', 'interior': 'Interior clean', 'full': 'Full wash', 'detailing': 'Detailing',
-  'waxing': 'Waxing', 'polishing': 'Polishing', 'upholstery': 'Upholstery', 'other': 'Other',
+  'waxing': 'Waxing', 'polishing': 'Polishing', 'upholstery': 'Upholstery', 'carpet': 'Carpet cleaning', 'mats': 'Mat washing', 'engine': 'Engine wash', 'other': 'Other',
 };
+/// What a car wash has on site besides washing.
+const amenityNames = {'shop': 'Mini mart', 'cafe': 'Café', 'waiting': 'Waiting area', 'wifi': 'Wi-Fi', 'toilets': 'Toilets', 'parts': 'Car accessories', 'tyres': 'Tyre service'};
 IconData kindIcon(String kind) => switch (kind) {
       'exterior' => I.car, 'interior' || 'upholstery' => I.seat, 'full' => I.garage, 'other' => I.drop, _ => I.spray,
     };

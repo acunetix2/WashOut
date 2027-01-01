@@ -1,27 +1,39 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { AMENITIES, KINDS } from '../lib/catalogue.ts';
 import type { Deps } from '../lib/context.ts';
 import { notFound } from '../lib/errors.ts';
 import { addDays, nairobiDate, nairobiInstant, weekday } from '../lib/time.ts';
+import { requireUser, userOf } from './auth.ts';
 import { daySlots } from './availability.ts';
 
-const KINDS = ['exterior', 'interior', 'full', 'detailing', 'waxing', 'polishing', 'upholstery', 'other'] as const;
+/** "carpet,mats" in the address becomes a list. */
+const several = <T extends readonly [string, ...string[]]>(values: T) => z.string().max(200).transform((v) => [...new Set(v.split(',').filter(Boolean))]).pipe(z.array(z.enum(values)).max(values.length)).optional();
+const yes = z.enum(['true', 'false']).transform((v) => v === 'true').optional();
 const VISIBLE = `b.status = 'approved' AND l.active`;
-const COLUMNS = `l.id, b.name, l.area, l.address, l.lat, l.lng, b.description, b.phone, l.photo_path AS "photoPath",
+const COLUMNS = `l.id, b.name, l.area, l.address, l.lat, l.lng, b.description, b.phone, l.amenities, l.photo_path AS "photoPath",
   ARRAY(SELECT path FROM location_photos f WHERE f.location_id = l.id ORDER BY f.sort) AS photos,
   b.last_reviewed_at AS "verifiedAt", l.slot_interval_minutes, l.booking_window_days, l.confirmation_mode AS "confirmationMode",
-  l.cancel_cutoff_minutes AS "cancelCutoffMinutes", l.reschedule_cutoff_minutes AS "rescheduleCutoffMinutes"`;
+  l.cancel_cutoff_minutes AS "cancelCutoffMinutes", l.reschedule_cutoff_minutes AS "rescheduleCutoffMinutes",
+  (SELECT round(avg(stars), 1)::float8 FROM reviews v WHERE v.location_id = l.id AND v.hidden_at IS NULL) AS rating,
+  (SELECT count(*)::int FROM reviews v WHERE v.location_id = l.id AND v.hidden_at IS NULL) AS "reviewCount",
+  b.loyalty_every AS "loyaltyEvery", b.loyalty_max_kes AS "loyaltyMaxKes"`;
 
 const listQuery = z.object({
   q: z.string().trim().max(80).optional(),
   area: z.string().trim().max(80).optional(),
   service: z.enum(KINDS).optional(),
+  /** Only car washes that do every one of these. */
+  services: several(KINDS),
+  amenities: several(AMENITIES),
+  minRating: z.coerce.number().min(1).max(5).optional(),
+  openNow: yes,
   maxPrice: z.coerce.number().int().positive().optional(),
   maxKm: z.coerce.number().positive().optional(),
-  availableToday: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  availableToday: yes,
   lat: z.coerce.number().min(-90).max(90).optional(),
   lng: z.coerce.number().min(-180).max(180).optional(),
-  sort: z.enum(['nearest', 'price', 'name']).default('nearest'),
+  sort: z.enum(['nearest', 'price', 'name', 'rating']).default('nearest'),
 });
 
 function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number) {
@@ -53,21 +65,24 @@ export function providerRoutes(deps: Deps) {
     };
   }
 
-  r.get('/providers', async (req, res) => {
-    const f = listQuery.parse(req.query);
+  async function list(f: z.infer<typeof listQuery>, favouritesOf: string | null = null) {
+    const wanted = [...new Set([...(f.services ?? []), ...(f.service ? [f.service] : [])])];
     const like = f.q ? `%${f.q.replace(/[\\%_]/g, '\\$&')}%` : null;
     const { rows } = await deps.pool.query(
-      `SELECT ${COLUMNS}, p.min_price AS "fromPriceKes", p.shortest, p.kinds
+      `SELECT ${COLUMNS}, p.wanted_price AS "fromPriceKes", p.wanted_minutes AS shortest, p.kinds
        FROM business_locations l JOIN businesses b ON b.id = l.business_id
        JOIN LATERAL (
-         SELECT min(sp.price_kes) AS min_price, min(s.duration_minutes) AS shortest, array_agg(DISTINCT s.kind) AS kinds
+         SELECT array_agg(DISTINCT s.kind) AS kinds,
+           min(sp.price_kes) FILTER (WHERE cardinality($1::text[]) = 0 OR s.kind = ANY($1)) AS wanted_price, min(s.duration_minutes) FILTER (WHERE cardinality($1::text[]) = 0 OR s.kind = ANY($1)) AS wanted_minutes
          FROM services s JOIN service_prices sp ON sp.service_id = s.id AND sp.location_id = l.id
-         WHERE s.active AND ($1::text IS NULL OR s.kind = $1)
-       ) p ON p.min_price IS NOT NULL
-       WHERE ${VISIBLE} AND ($2::int IS NULL OR p.min_price <= $2) AND ($3::text IS NULL OR l.area = $3)
+         WHERE s.active
+       ) p ON p.kinds @> $1::text[]
+       WHERE ${VISIBLE} AND ($2::int IS NULL OR p.wanted_price <= $2) AND ($3::text IS NULL OR l.area = $3)
          AND ($4::text IS NULL OR b.name ILIKE $4 OR l.area ILIKE $4 OR EXISTS (
            SELECT 1 FROM services s WHERE s.business_id = b.id AND s.active AND s.name ILIKE $4))
-       ORDER BY b.name`, [f.service ?? null, f.maxPrice ?? null, f.area ?? null, like]);
+         AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM favourites v WHERE v.user_id = $5 AND v.location_id = l.id))
+         AND l.amenities @> $6::text[]
+       ORDER BY b.name`, [wanted, f.maxPrice ?? null, f.area ?? null, like, favouritesOf, f.amenities ?? []]);
     const at = f.lat !== undefined && f.lng !== undefined ? { lat: f.lat, lng: f.lng } : undefined;
     let items = await Promise.all(rows.map(async (row) => {
       const { shortest, ...rest } = row;
@@ -76,10 +91,16 @@ export function providerRoutes(deps: Deps) {
       return { item: await present(rest, at), available };
     })).then((all) => all.filter((x) => x.available).map((x) => x.item as any));
     if (at && f.maxKm) items = items.filter((i) => i.distanceKm <= f.maxKm!);
+    if (f.openNow) items = items.filter((i) => i.openNow);
+    if (f.minRating) items = items.filter((i) => i.rating !== null && i.rating >= f.minRating!);
     if (f.sort === 'price') items.sort((a, b) => a.fromPriceKes - b.fromPriceKes);
+    // The same score counts for more when more people gave it.
+    else if (f.sort === 'rating') items.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.reviewCount - a.reviewCount);
     else if (f.sort === 'nearest' && at) items.sort((a, b) => a.distanceKm - b.distanceKm);
-    res.json({ items });
-  });
+    return items;
+  }
+  r.get('/providers', async (req, res) => { res.json({ items: await list(listQuery.parse(req.query)) }); });
+  r.get('/favourites', requireUser(deps), async (req, res) => { res.json({ items: await list(listQuery.parse(req.query), userOf(req).id) }); });
 
   r.get('/areas', async (_req, res) => {
     const { rows } = await deps.pool.query(

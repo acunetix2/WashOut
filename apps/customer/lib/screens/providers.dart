@@ -11,6 +11,7 @@ import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
+import '../widgets/stars.dart';
 import 'home.dart';
 import 'notifications.dart';
 import 'provider_detail.dart';
@@ -25,17 +26,19 @@ class ProvidersScreen extends StatefulWidget {
 
 class _ProvidersScreenState extends State<ProvidersScreen> {
   final _search = TextEditingController(), _loader = GlobalKey<LoaderState<List<Provider>>>();
-  late String? _service = widget.service;
+  late Set<String> _services = {?widget.service};
+  Set<String> _amenities = {};
+  double? _minRating;
   int? _maxPrice, _maxKm;
-  bool _today = false, _map = false;
+  bool _today = false, _open = false, _map = false;
   String _sort = 'nearest';
   Timer? _wait;
   @override
   void dispose() { _wait?.cancel(); _search.dispose(); super.dispose(); }
 
   void _apply(VoidCallback f) { setState(f); _loader.currentState?.reload(); }
-  void _clear() => _apply(() { _search.clear(); _service = null; _maxPrice = _maxKm = null; _today = false; });
-  bool get _filtered => _service != null || _maxPrice != null || _maxKm != null || _today;
+  void _clear() => _apply(() { _search.clear(); _services = {}; _amenities = {}; _minRating = null; _maxPrice = _maxKm = null; _today = _open = false; });
+  int get _count => _services.length + _amenities.length + [_minRating != null, _maxPrice != null, _maxKm != null, _today, _open].where((x) => x).length;
 
   @override
   Widget build(BuildContext context) {
@@ -67,10 +70,10 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
         )),
         const SizedBox(height: Space.md),
         SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, child: Row(children: [
-          chip('Filters', icon: I.filter, on: _filtered, onTap: _filters), const SizedBox(width: Space.sm),
+          chip(_count == 0 ? 'Filters' : 'Filters ($_count)', icon: I.filter, on: _count > 0, onTap: _filters), const SizedBox(width: Space.sm),
           chip(app.position != null ? 'Near me' : app.area ?? 'All areas', menu: true, onTap: () => choosePlace(context)), const SizedBox(width: Space.sm),
-          chip({'nearest': app.position == null ? 'Sort' : 'Nearest', 'price': 'Lowest price', 'name': 'Name'}[_sort]!, menu: true, onTap: () async {
-            final v = await chooseFrom(context, 'Sort by', {if (app.position != null) 'nearest': 'Nearest', 'price': 'Lowest price', 'name': 'Name'}, _sort);
+          chip({'nearest': app.position == null ? 'Sort' : 'Nearest', 'rating': 'Best rated', 'price': 'Lowest price', 'name': 'Name'}[_sort]!, menu: true, onTap: () async {
+            final v = await chooseFrom(context, 'Sort by', {if (app.position != null) 'nearest': 'Nearest', 'rating': 'Best rated', 'price': 'Lowest price', 'name': 'Name'}, _sort);
             if (v != null) _apply(() => _sort = v);
           }),
         ])),
@@ -82,7 +85,8 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
         Loader<List<Provider>>(
           key: _loader, refreshOn: app.changes, skeleton: const SkeletonList(height: 156),
           load: () => loadProviders(app, {
-            if (_search.text.trim().isNotEmpty) 'q': _search.text.trim(), 'service': ?_service, if (_maxPrice != null) 'maxPrice': '$_maxPrice',
+            if (_search.text.trim().isNotEmpty) 'q': _search.text.trim(), if (_services.isNotEmpty) 'services': _services.join(','), if (_amenities.isNotEmpty) 'amenities': _amenities.join(','),
+            if (_minRating != null) 'minRating': '$_minRating', if (_open) 'openNow': 'true', if (_maxPrice != null) 'maxPrice': '$_maxPrice',
             if (_maxKm != null && app.position != null) 'maxKm': '$_maxKm', if (_today) 'availableToday': 'true', 'sort': _sort,
           }),
           builder: (context, items) => items.isEmpty
@@ -98,28 +102,31 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
   }
 
   Future<void> _filters() async {
-    var service = _service; var price = _maxPrice, km = _maxKm; var today = _today;
+    final services = {..._services}, amenities = {..._amenities}; var rating = _minRating; var open = _open; var price = _maxPrice, km = _maxKm; var today = _today;
     final located = AppScope.read(context).position != null;
     final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) {
-      Widget group<V>(String title, Map<V, String> options, V? value, ValueChanged<V?> onPick) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Widget group<V>(String title, Map<V, String> options, bool Function(V) picked, void Function(V, bool) onPick) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: T.strong), const SizedBox(height: Space.sm),
             Wrap(spacing: Space.sm, children: [for (final MapEntry(:key, value: text) in options.entries)
-              ChoiceChip(label: Text(text), selected: value == key, onSelected: (on) => set(() => onPick(on ? key : null)), selectedColor: C.navy, checkmarkColor: Colors.white,
+              ChoiceChip(label: Text(text), selected: picked(key), onSelected: (on) => set(() => onPick(key, on)), selectedColor: C.navy, checkmarkColor: Colors.white,
                   materialTapTargetSize: MaterialTapTargetSize.padded, backgroundColor: C.card, side: const BorderSide(color: C.fieldBorder), shape: const StadiumBorder(),
-                  labelStyle: T.label.copyWith(color: value == key ? Colors.white : C.heading))]),
+                  labelStyle: T.label.copyWith(color: picked(key) ? Colors.white : C.heading))]),
             const SizedBox(height: Space.md),
           ]);
       return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Filters', style: T.title), const SizedBox(height: Space.md),
-        group('Service', serviceKinds, service, (v) => service = v),
-        group('Highest price', {for (final n in [300, 500, 1000, 2000]) n: kes(n)}, price, (v) => price = v),
-        if (located) group('Distance', {for (final n in [2, 5, 10]) n: 'Within $n km'}, km, (v) => km = v),
+        group('Services (has all you choose)', serviceKinds, services.contains, (v, on) => on ? services.add(v) : services.remove(v)),
+        group('Rating', {4.5: '4.5 and up', 4.0: '4 and up', 3.0: '3 and up'}, (v) => v == rating, (v, on) => rating = on ? v : null),
+        group('At the car wash', amenityNames, amenities.contains, (v, on) => on ? amenities.add(v) : amenities.remove(v)),
+        group('Highest price', {for (final n in [300, 500, 1000, 2000]) n: kes(n)}, (v) => v == price, (v, on) => price = on ? v : null),
+        if (located) group('Distance', {for (final n in [2, 5, 10]) n: 'Within $n km'}, (v) => v == km, (v, on) => km = on ? v : null),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('Open now', style: T.strong), value: open, activeTrackColor: C.successText, onChanged: (v) => set(() => open = v)),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('Has a free time today', style: T.strong), value: today, activeTrackColor: C.successText, onChanged: (v) => set(() => today = v)),
         const SizedBox(height: Space.md),
         WashButton('Show results', onPressed: () => Navigator.pop(c, true)),
       ])));
     }));
-    if (ok == true) _apply(() { _service = service; _maxPrice = price; _maxKm = km; _today = today; });
+    if (ok == true) _apply(() { _services = services; _amenities = amenities; _minRating = rating; _open = open; _maxPrice = price; _maxKm = km; _today = today; });
   }
 }
 
@@ -143,7 +150,7 @@ class ProviderCard extends StatelessWidget {
             Text(p.name, style: T.strong.copyWith(fontWeight: FontWeight.w700)), const SizedBox(height: 4),
             PlaceLine(area: p.area, km: p.distanceKm), const SizedBox(height: 6),
             Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              OpenPill(p.openNow), if (p.opens != null) Text('${clock(p.opens!)} – ${clock(p.closes!)}', style: T.caption),
+              if (p.rating != null) RatingLine(p), OpenPill(p.openNow), if (p.opens != null) Text('${clock(p.opens!)} – ${clock(p.closes!)}', style: T.caption),
             ]),
           ])),
         ]),

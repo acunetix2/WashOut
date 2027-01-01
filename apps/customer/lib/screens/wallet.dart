@@ -15,6 +15,7 @@ import '../widgets/motion.dart';
 import '../widgets/wallet_card.dart';
 import 'bookings.dart';
 import 'card.dart';
+import 'provider_detail.dart';
 import 'shell.dart';
 
 /// Pages of the paying flow share this name, so they all close together once the customer confirms.
@@ -609,7 +610,15 @@ class PayMethodsScreen extends StatelessWidget {
 class RewardsScreen extends StatelessWidget {
   const RewardsScreen({super.key});
   @override
-  Widget build(BuildContext context) => const WashPage(title: 'Rewards', children: [
-        StatePanel(icon: I.gift, title: 'No rewards yet', message: 'Rewards from WashOut and car washes will show here.'),
-      ]);
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    return WashPage(title: 'Rewards', subtitle: 'Your loyalty cards', children: [
+      Loader<List<StampCard>>(
+        refreshOn: app.changes, skeleton: const SkeletonList(height: 120, count: 2),
+        load: () async => [for (final c in (await app.api.get('/v1/loyalty') as Json)['items'] as List) StampCard(c as Json)],
+        builder: (context, cards) => cards.isEmpty ? const StatePanel(icon: I.gift, title: 'No rewards yet', message: 'Some car washes give a free wash after a few visits. Your stamps show here after your first one.')
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final c in cards) Padding(padding: const EdgeInsets.only(bottom: 12), child: LoyaltyCardView(c, title: c.name, onTap: c.providerId == null ? null : () => Navigator.push(context, screenRoute(ProviderScreen(id: c.providerId!)))))]),
+      ),
+    ]);
+  }
 }
