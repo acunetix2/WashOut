@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../data/api.dart';
 import '../data/app_state.dart';
 import '../data/format.dart';
@@ -11,11 +10,12 @@ import '../widgets/buttons.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import '../widgets/stars.dart';
+import 'booking_options.dart';
 import 'notifications.dart';
 import 'provider_detail.dart';
 import 'reviews.dart';
 import 'shell.dart';
-import 'vehicles.dart';
+import 'summary.dart';
 import 'wallet.dart';
 
 class BookingsScreen extends StatefulWidget {
@@ -27,6 +27,19 @@ class BookingsScreen extends StatefulWidget {
 class _BookingsScreenState extends State<BookingsScreen> {
   final _loader = GlobalKey<LoaderState<List<Booking>>>();
   late final AppState _app = AppScope.read(context);
+  late final AppLifecycleListener _life;
+  @override
+  void initState() { super.initState(); _life = AppLifecycleListener(onResume: () => _loader.currentState?.reload()); }
+  @override
+  void dispose() { _life.dispose(); super.dispose(); }
+
+  Future<List<Booking>> _load() async {
+    final all = [for (final b in (await _app.api.get('/v1/bookings') as Json)['items'] as List) Booking(b as Json)];
+    // This tab is kept ready behind the others, so the question comes up wherever the customer is.
+    if (mounted) askToRate(context, all);
+    return all;
+  }
+
   int _tab = 0;
   static const _tabs = ['Upcoming', 'In progress', 'Completed', 'Cancelled'];
   bool _in(Booking b) => switch (_tab) { 0 => b.isUpcoming, 1 => b.isInProgress, 2 => b.isDone, _ => b.isCancelled };
@@ -41,7 +54,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
           const SizedBox(height: Space.md),
           Loader<List<Booking>>(
             key: _loader, refreshOn: _app.changes, skeleton: const SkeletonList(height: 200, count: 2),
-            load: () async => [for (final b in (await _app.api.get('/v1/bookings') as Json)['items'] as List) Booking(b as Json)],
+            load: _load,
             builder: (context, all) {
               final items = all.where(_in).toList();
               if (_tab == 0) items.sort((a, b) => a.startsAt.compareTo(b.startsAt));
@@ -50,7 +63,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
                     ? StatePanel(photo: 'wash_foam.jpg', title: 'No upcoming bookings', message: 'Find a car wash and pick a time.', action: 'Find a car wash', onAction: () => Shell.openHome(context))
                     : StatePanel(icon: I.calendar, title: 'Nothing here yet', message: 'No ${_tabs[_tab].toLowerCase()} bookings.');
               }
-              return Column(children: [for (final (i, b) in items.indexed) EnterUp(key: ValueKey(b.id), index: i, child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _BookingCard(b)))]);
+              return Column(children: [if (_tab == 2) SummaryCard(all), for (final (i, b) in items.indexed) EnterUp(key: ValueKey(b.id), index: i, child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _BookingCard(b)))]);
             },
           ),
         ],
@@ -77,6 +90,7 @@ class _BookingCard extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(b.providerName, style: T.strong.copyWith(fontWeight: FontWeight.w700)), const SizedBox(height: 4), PlaceLine(area: b.area), const SizedBox(height: 6), Pill.status(b.status),
           ])),
+          IconButton(onPressed: () => showBookingOptions(context, b), tooltip: 'Options', icon: const Icon(I.more, size: 24, color: C.heading), constraints: const BoxConstraints(minWidth: Sizes.touch, minHeight: Sizes.touch)),
         ]),
         const Divider(height: Space.lg, color: C.border),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -105,7 +119,6 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
   late final AppState _app = AppScope.read(context);
   late Booking? _b = widget.preview;
   Object? _error;
-  bool _cancelling = false;
   Timer? _poll;
   @override
   void initState() {
@@ -129,28 +142,10 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
       setState(() { _b = b; _error = null; });
       _app.wallet?.sync([b]);
       if (moved) _app.touched();
+      if (mounted && moved) askToRate(context, [b]);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e);
     }
-  }
-
-  Future<void> _cancel() async {
-    if (!await confirm(context, 'Cancel this booking?', 'Your time at ${_b!.providerName} will be released.', 'Cancel booking') || !mounted) return;
-    setState(() => _cancelling = true);
-    try {
-      final b = Booking(await _app.api.post('/v1/bookings/${widget.id}/cancel') as Json);
-      if (mounted) setState(() => _b = b);
-      _app.wallet?.sync([b]);
-      _app.touched();
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
-    } finally {
-      if (mounted) setState(() => _cancelling = false);
-    }
-  }
-
-  Future<void> _launch(Uri u) async {
-    if (!await launchUrl(u, mode: LaunchMode.externalApplication).catchError((_) => false) && mounted) toast(context, "Couldn't open that on this phone.");
   }
 
   @override
@@ -179,12 +174,8 @@ class _BookingScreenState extends State<BookingScreen> with WidgetsBindingObserv
             MergeSemantics(child: Row(children: [Expanded(child: Text('Total', style: T.strong)), Text(kes(b.totalKes), style: T.title)])),
           ])),
           const SizedBox(height: Space.md),
-          Row(children: [
-            Expanded(child: WashButton('Call', compact: true, icon: I.phone, look: ButtonLook.outline, onPressed: () => _launch(Uri(scheme: 'tel', path: b.providerPhone)))), const SizedBox(width: 12),
-            Expanded(child: WashButton('Directions', compact: true, icon: I.directions, look: ButtonLook.outline, onPressed: () => _launch(Uri.parse('geo:${b.lat},${b.lng}?q=${b.lat},${b.lng}(${Uri.encodeComponent(b.providerName)})')))),
-          ]),
-          if (b.canCancel) ...[const SizedBox(height: 12), WashButton('Cancel booking', look: ButtonLook.danger, loading: _cancelling, onPressed: _cancel)]
-          else if (b.isUpcoming) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text('To change this booking, call the car wash.', style: T.small, textAlign: TextAlign.center)),
+          const SectionTitle('Options'),
+          AppCard(padding: EdgeInsets.zero, child: BookingOptions(b, onCancelled: (x) { if (mounted) setState(() => _b = x); })),
         ],
       ],
     );

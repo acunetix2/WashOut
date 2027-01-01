@@ -6,12 +6,13 @@ export interface Mail {
   code?: { value: string; minutes: number };
   sections: { title: string; text: string }[];
 }
+export const SUPPORT_EMAIL = 'support@washout.online';
 const LOGO = 'https://media.aventorgo.xyz/brand/email-logo.png';
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const FONT = "font-family:Figtree,'Segoe UI',Arial,sans-serif";
 
 export function render(mail: Mail, o: { to: string; supportPhone?: string; year: number }) {
-  const help = o.supportPhone ? `Need help? Call WashOut on ${o.supportPhone}.` : '';
+  const help = `Need help? ${o.supportPhone ? `Call WashOut on ${o.supportPhone} or write` : 'Write'} to ${SUPPORT_EMAIL}.`;
   const sent = `Sent to ${o.to} because this address was entered in WashOut.`;
   const text = [
     mail.title, mail.intro,
@@ -37,7 +38,7 @@ ${p(mail.intro)}${mail.code ? `
 ${mail.sections.map((s) => `<h2 style="margin:24px 0 6px;${FONT};font-size:16px;line-height:22px;font-weight:700;color:#00143B">${escape(s.title)}</h2>${p(s.text)}`).join('\n')}
 </td></tr></table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px"><tr><td align="center" style="padding:20px 32px;${FONT};font-size:12px;line-height:19px;color:#5C6485">
-${help ? `${escape(help)}<br>` : ''}${escape(sent)}<br>&copy; ${o.year} WashOut
+${escape(help)}<br>${escape(sent)}<br>&copy; ${o.year} WashOut
 </td></tr></table>
 </td></tr></table>
 </body></html>`;

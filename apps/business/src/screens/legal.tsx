@@ -14,7 +14,8 @@ export const LegalLinks = () => (
 
 function Contact() {
   const q = useQuery({ queryKey: ['support'], queryFn: () => get<{ phone: string | null }>('/support'), staleTime: Infinity });
-  return q.data?.phone ? <>Call WashOut on <a href={`tel:${q.data.phone}`}>{showPhone(q.data.phone)}</a>.</> : <>Contact WashOut support.</>;
+  const mail = <a href="mailto:support@washout.online">support@washout.online</a>;
+  return q.data?.phone ? <>Write to {mail} or call <a href={`tel:${q.data.phone}`}>{showPhone(q.data.phone)}</a>.</> : <>Write to {mail}.</>;
 }
 
 function Page({ title, intro, sections }: { title: string; intro: string; sections: [title: string, body: ReactNode][] }) {

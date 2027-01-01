@@ -7,6 +7,7 @@ import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/buttons.dart';
 import '../widgets/common.dart';
+import 'booking_options.dart';
 
 class HelpScreen extends StatelessWidget {
   const HelpScreen({super.key});
@@ -18,10 +19,12 @@ class HelpScreen extends StatelessWidget {
           ('Problem at the car wash', 'Open the booking and tap Call to speak to the car wash.'),
         ]) Padding(padding: const EdgeInsets.only(bottom: 12), child: AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(q, style: T.strong), const SizedBox(height: 4), Text(a, style: T.body)]))),
         const SizedBox(height: Space.md),
+        WashButton('Email support@washout.online', icon: I.mail, look: ButtonLook.outline, onPressed: () => openOutside(context, Uri(scheme: 'mailto', path: 'support@washout.online'))),
+        const SizedBox(height: 12),
         Loader<String>(
           skeleton: const SkeletonList(count: 1, height: Sizes.button),
           load: () async => (await AppScope.read(context).api.get('/v1/support', auth: false) as Json)['phone'] as String? ?? '',
-          builder: (_, phone) => phone.isEmpty ? Text('WashOut phone support is not open yet.', style: T.body)
+          builder: (_, phone) => phone.isEmpty ? const SizedBox()
               : WashButton('Call ${prettyPhone(phone)}', icon: I.phone, onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone))),
         ),
       ]);

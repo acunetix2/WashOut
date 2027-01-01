@@ -38,6 +38,8 @@ class _ProviderScreenState extends State<ProviderScreen> {
   late Booking? _again = widget.again;
   StampCard? _card;
   List<Review> _reviews = [];
+  List<int>? _counts;
+  double? _average;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -88,6 +90,8 @@ class _ProviderScreenState extends State<ProviderScreen> {
       if (fav != null) _saved = (fav['items'] as List).any((x) => (x as Json)['id'] == p.id);
       _card = card?['card'] == null ? null : StampCard(card!['card'] as Json);
       _reviews = [for (final x in (reviews?['items'] as List? ?? const []).take(3)) Review(x as Json)];
+      _counts = (reviews?['counts'] as List?)?.cast<int>();
+      _average = (reviews?['average'] as num?)?.toDouble();
     });
   }
 
@@ -161,7 +165,11 @@ class _ProviderScreenState extends State<ProviderScreen> {
             const Divider(height: Space.xl, color: C.border),
             if (_reviews.isNotEmpty) ...[
               SectionTitle('Reviews', trailing: TextButton(onPressed: () => Navigator.push(context, screenRoute(ReviewsScreen(p))), child: Text('See all ${p.reviewCount}', style: T.label.copyWith(fontWeight: FontWeight.w700)))),
+              if (_average case final average?) Padding(padding: const EdgeInsets.only(bottom: 12), child: RatingSummary(average: average, total: _counts!.reduce((a, b) => a + b), counts: _counts!, onTap: () => Navigator.push(context, screenRoute(ReviewsScreen(p))))),
               for (final r in _reviews) ReviewTile(r), const SizedBox(height: Space.sm),
+            ] else if (p.reviewCount == 0) ...[
+              const SectionTitle('Reviews'),
+              AppCard(child: Row(children: [const StarBar(0), const SizedBox(width: Space.md), Expanded(child: Text('No reviews yet. Yours could be the first.', style: T.body))])), const SizedBox(height: Space.md),
             ],
             BookingTerms(p),
           ],
@@ -194,7 +202,7 @@ class _Title extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Semantics(header: true, child: Text(p.name, style: T.title)), const SizedBox(height: 6),
           PlaceLine(area: p.address, km: p.distanceKm),
-          if (p.rating != null) InkWell(onTap: onReviews, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 40), child: Align(alignment: Alignment.centerLeft, widthFactor: 1, child: RatingLine(p)))),
+          if (p.rating != null) InkWell(onTap: onReviews, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 40), child: Align(alignment: Alignment.centerLeft, widthFactor: 1, child: RatingLine(p, stars: true)))),
           if (p.verifiedAt != null) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [
             const Icon(I.verified, size: 16, color: C.successText), const SizedBox(width: 6),
             Expanded(child: Text('Business details checked ${shortDate(p.verifiedAt!)}', style: T.caption)),

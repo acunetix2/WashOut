@@ -8,6 +8,7 @@ import { createAuth } from './lib/betterAuth.ts';
 import type { Deps } from './lib/context.ts';
 import { ApiError } from './lib/errors.ts';
 import { count, recordError } from './lib/health.ts';
+import { SUPPORT_EMAIL } from './lib/emailTemplate.ts';
 import { settings, supportPhone } from './lib/settings.ts';
 import { localMedia, localStorage } from './lib/storage.ts';
 import { authRoutes } from './modules/auth.ts';
@@ -51,7 +52,7 @@ export function createApp(deps: Deps) {
     await deps.pool.query('SELECT 1');
     res.json({ ok: true });
   });
-  app.get('/v1/support', async (_req, res) => { res.json({ phone: await supportPhone(deps) }); });
+  app.get('/v1/support', async (_req, res) => { res.json({ phone: await supportPhone(deps), email: SUPPORT_EMAIL }); });
   // Signing in, account details and the admin pages keep working, so WashOut can turn this off again.
   app.use('/v1', async (req, res, next) => {
     if (/^\/(auth|me|admin)(\/|$)|^\/business\/me$|^\/payments\/webhook$/.test(req.path)) return next();

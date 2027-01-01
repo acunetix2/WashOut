@@ -15,16 +15,55 @@ class Stars extends StatelessWidget {
       ]));
 }
 
+/// Stars filled to the exact average, so 4.5 shows four and a half.
+class StarBar extends StatelessWidget {
+  const StarBar(this.value, {super.key, this.size = 18});
+  final double value;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    Widget row(IconData icon, Color color) => Row(mainAxisSize: MainAxisSize.min, children: [for (var i = 0; i < 5; i++) Icon(icon, size: size, color: color)]);
+    return Semantics(label: '${value.toStringAsFixed(1)} out of 5 stars', excludeSemantics: true, child: Stack(children: [
+      row(I.starOn, C.border), ClipRect(child: Align(alignment: Alignment.centerLeft, widthFactor: value / 5, child: row(I.starOn, C.primary))),
+    ]));
+  }
+}
+
+/// The average, and how many gave each number of stars.
+class RatingSummary extends StatelessWidget {
+  const RatingSummary({super.key, required this.average, required this.total, required this.counts, this.onTap});
+  final double average;
+  final int total;
+  final List<int> counts;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) => AppCard(onTap: onTap, child: Row(children: [
+        Column(children: [Text(average.toStringAsFixed(1), style: T.display.copyWith(fontSize: 38)), StarBar(average, size: 17), const SizedBox(height: 4), Text(total == 1 ? '1 review' : '$total reviews', style: T.caption)]),
+        const SizedBox(width: Space.lg),
+        Expanded(child: Column(children: [for (var s = 5; s >= 1; s--) Semantics(label: '$s stars: ${counts[s - 1]}', excludeSemantics: true, child: Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [
+          SizedBox(width: 14, child: Text('$s', style: T.caption)),
+          Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4), child: TweenAnimationBuilder(tween: Tween(begin: reduceMotion(context) ? counts[s - 1] / total : 0.0, end: counts[s - 1] / total), duration: motion(context, const Duration(milliseconds: 700)), curve: Curves.easeOutCubic,
+              builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 8, color: C.primary, backgroundColor: C.soft)))),
+          SizedBox(width: 32, child: Text('${counts[s - 1]}', textAlign: TextAlign.end, style: T.caption)),
+        ])))])),
+      ]));
+}
+
 /// "4.6 (12)" on car wash cards. Nothing is drawn until someone has written a review.
 class RatingLine extends StatelessWidget {
-  const RatingLine(this.p, {super.key});
+  const RatingLine(this.p, {super.key, this.stars = false});
   final Provider p;
+
+  /// All five stars, on the car wash's own page.
+  final bool stars;
   @override
   Widget build(BuildContext context) => p.rating == null ? const SizedBox() : Semantics(
         label: 'Rated ${p.rating} out of 5 from ${p.reviewCount} ${p.reviewCount == 1 ? 'review' : 'reviews'}', excludeSemantics: true,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(I.starOn, size: 15, color: C.primary), const SizedBox(width: 4),
-          Text(p.rating!.toStringAsFixed(1), style: T.label.copyWith(fontWeight: FontWeight.w700)), const SizedBox(width: 3), Text('(${p.reviewCount})', style: T.caption),
+          if (!stars) ...[const Icon(I.starOn, size: 15, color: C.primary), const SizedBox(width: 4)],
+          Text(p.rating!.toStringAsFixed(1), style: T.label.copyWith(fontWeight: FontWeight.w700)), const SizedBox(width: 3),
+          if (stars) ...[StarBar(p.rating!), const SizedBox(width: 4)],
+          Text(stars ? '(${p.reviewCount} ${p.reviewCount == 1 ? 'review' : 'reviews'})' : '(${p.reviewCount})', style: T.caption),
         ]));
 }
 

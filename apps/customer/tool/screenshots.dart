@@ -37,6 +37,11 @@ class _Store implements TokenStore {
   Future<String?> readUnlock() async => choice;
   @override
   Future<void> writeUnlock(String? c) async => choice = c;
+  String? asked;
+  @override
+  Future<String?> readAsked() async => asked;
+  @override
+  Future<void> writeAsked(String id) async => asked = id;
 }
 
 /// Shows the Google button. Signing in with it needs a real Google account.

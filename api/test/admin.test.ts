@@ -69,7 +69,7 @@ test('controls change what customers can do straight away, and every change is r
   assert.equal((await api.book(c, p, MON_9)).status, 201);
   assert.equal((await api.book(c, p, MON_9)).body.error.code, 'TOO_MANY_BOOKINGS');
   await put({ maxOpenBookings: null, supportPhone: '+254711000222', registrationsOpen: false });
-  assert.equal((await api.call('GET', '/v1/support')).body.phone, '+254711000222');
+  assert.deepEqual((await api.call('GET', '/v1/support')).body, { phone: '+254711000222', email: 'support@washout.online' });
   assert.equal((await api.call('POST', '/v1/business', { name: 'New Wash', contactName: 'Ali', phone: '0712000111' }, c.token)).body.error.code, 'REGISTRATIONS_PAUSED');
   await put({ registrationsOpen: true, maintenance: true, maintenanceMessage: 'Back at 3 PM.' });
   const closed = await api.call('GET', '/v1/providers');

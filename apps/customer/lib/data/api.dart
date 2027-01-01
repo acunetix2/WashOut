@@ -24,6 +24,10 @@ abstract interface class TokenStore {
   /// Fingerprint choice on this phone: 'on', 'off', or null when not asked yet.
   Future<String?> readUnlock();
   Future<void> writeUnlock(String? choice);
+
+  /// The last wash this phone asked the customer to rate, so it asks once.
+  Future<String?> readAsked();
+  Future<void> writeAsked(String bookingId);
 }
 
 class SecureTokenStore implements TokenStore {
@@ -36,6 +40,10 @@ class SecureTokenStore implements TokenStore {
   Future<String?> readUnlock() => _s.read(key: 'unlock');
   @override
   Future<void> writeUnlock(String? c) => c == null ? _s.delete(key: 'unlock') : _s.write(key: 'unlock', value: c);
+  @override
+  Future<String?> readAsked() => _s.read(key: 'asked');
+  @override
+  Future<void> writeAsked(String id) => _s.write(key: 'asked', value: id);
 }
 
 class Api {

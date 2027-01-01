@@ -152,7 +152,7 @@ export function Recover() {
     return (
       <AuthLayout title="Can't sign in?" sub="Both options need the email on your account" back={() => nav('/sign-in')}>
         <div className="stack"><Button wide onClick={() => setPurpose('password')}>Set a new password</Button><Button wide kind="outline" onClick={() => setPurpose('sign-in')}>I lost my phone number</Button></div>
-        <p className="sub small">No email on your account? Sign in with your phone number, or contact WashOut support.</p>
+        <p className="sub small">No email on your account? Sign in with your phone number, or write to <a href="mailto:support@washout.online">support@washout.online</a>.</p>
       </AuthLayout>
     );
   }

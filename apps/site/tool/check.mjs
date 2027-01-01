@@ -6,7 +6,7 @@ import worker from '../src/worker.ts';
 
 const { chromium } = createRequire(new URL('../../business/package.json', import.meta.url))('playwright-core');
 const here = new URL('../', import.meta.url), out = new URL('../../screenshots/site/', here), file = (u) => decodeURIComponent(u.pathname.replace(/^\/(\w:)/, '$1'));
-const TYPES = { avif: 'image/avif', webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
+const TYPES = { avif: 'image/avif', webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', mp4: 'video/mp4', webmanifest: 'application/manifest+json' };
 const env = { API_ORIGIN: process.env.API_ORIGIN ?? 'https://api.aventorgo.xyz' }, pending = { waitUntil() {} }, problems = [], say = (path, text) => problems.push(`${path}: ${text}`);
 const kept = new Map();
 const open = async (path) => { const r = await worker.fetch(new Request(`https://washout.online${path}`), env, pending); return { status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() }; };
@@ -27,7 +27,9 @@ for (const [path, status, to] of [['/nothing', 404], ['/car-washes/nowhere', 404
 const www = await worker.fetch(new Request('https://www.washout.online/car-washes'), env, pending); if (www.headers.get('location') !== 'https://washout.online/car-washes') say('www', 'does not go to the main address');
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' }), titles = new Map(), links = new Set();
-for (const path of pages) {
+// Three pages at a time: quicker, without filling the computer.
+const left = [...pages], look = async () => {
+ for (let path; (path = left.shift());) {
   for (const [tag, viewport] of [['', { width: 1440, height: 900 }], ['-phone', { width: 390, height: 844 }]]) {
     const page = await browser.newPage({ viewport }); page.on('pageerror', (e) => say(path, e.message)); page.on('console', (m) => { if (m.type() === 'error') say(path, m.text()); });
     await page.goto(`http://localhost:4130${path}`, { waitUntil: 'networkidle' });
@@ -58,7 +60,9 @@ for (const path of pages) {
     if (path === '/') { await page.getByRole('button', { name: 'Menu' }).click(); await page.waitForTimeout(450); await page.screenshot({ path: file(new URL(`menu${tag}.png`, out)) }); if (!await page.getByRole('link', { name: 'Find a car wash' }).first().isVisible()) say(path, 'the menu did not open'); }
     await page.close();
   }
-}
+ }
+};
+await Promise.all([look(), look(), look()]);
 for (const l of links) if (!kept.has(l) && (await open(l)).status !== 200) say(l, 'a link goes nowhere');
 await browser.close(); server.close(); server.closeAllConnections();
 console.log(`${pages.length} pages: ${pages.join('  ')}`);

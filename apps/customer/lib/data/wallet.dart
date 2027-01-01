@@ -59,7 +59,6 @@ abstract class Wallet extends ChangeNotifier {
 
   /// Newest first.
   List<Payment> get payments;
-  bool get visible => open || payments.isNotEmpty;
 
   PayWith _preferred = PayWith.mpesa;
   PayWith get preferred => _preferred;

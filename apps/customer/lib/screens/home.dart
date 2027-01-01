@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:intl/intl.dart';
 import '../data/app_state.dart';
 import '../data/format.dart';
+import '../data/holidays.dart';
 import '../data/models.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/brand.dart';
 import '../widgets/buttons.dart';
+import '../widgets/celebration.dart';
 import '../widgets/common.dart';
 import '../widgets/motion.dart';
 import '../widgets/stars.dart';
@@ -74,7 +77,11 @@ class _Hero extends StatelessWidget {
   final VoidCallback onBell, onSearch, onPlace;
   final String place;
   @override
-  Widget build(BuildContext context) => Stack(children: [
+  Widget build(BuildContext context) {
+    final near = holidayNear(holidayClock()), now = near?.days == 0 ? near!.holiday : null;
+    final line = now != null ? 'Opening hours may differ today.'
+        : near != null ? '${near.holiday.name} is ${near.holiday.moon ? 'expected ' : ''}${near.days == 1 ? 'tomorrow' : 'on ${DateFormat('EEEE').format(near.day)}'}. Book early.' : 'Cleaner car. Happier you.';
+    return Stack(children: [
         Positioned.fill(bottom: 60, child: Stack(fit: StackFit.expand, children: [
           const ColoredBox(color: C.navy),
           Align(alignment: Alignment.centerRight, child: FractionallySizedBox(widthFactor: .62, heightFactor: 1,
@@ -87,9 +94,9 @@ class _Hero extends StatelessWidget {
           const SizedBox(height: Space.sm),
           Row(children: [const WashLogo(light: true, size: 22), const Spacer(), BellButton(dark: true, onTap: onBell)]),
           const SizedBox(height: Space.lg),
-          FractionallySizedBox(widthFactor: .72, child: Semantics(header: true, child: RevealText('Find the perfect car wash ', accent: 'near you', style: T.display.copyWith(color: Colors.white, fontSize: 23)))),
+          FractionallySizedBox(widthFactor: .72, child: Semantics(header: true, child: now != null ? RevealText(now.greeting, style: T.display.copyWith(color: Colors.white, fontSize: 28)) : RevealText('Find the perfect car wash ', accent: 'near you', style: T.display.copyWith(color: Colors.white, fontSize: 23)))),
           const SizedBox(height: Space.sm),
-          Text('Cleaner car. Happier you.', style: T.body.copyWith(color: const Color(0xFFD3DAEA))),
+          FractionallySizedBox(widthFactor: .72, child: Text(line, style: T.body.copyWith(color: const Color(0xFFD3DAEA)))),
           const SizedBox(height: 12),
           Container(width: 44, height: 3, decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.circular(2))),
           const SizedBox(height: Space.lg),
@@ -107,7 +114,9 @@ class _Hero extends StatelessWidget {
           ),
           const SizedBox(height: Space.md),
         ]))),
+        if (now?.party case final party?) Positioned.fill(child: Celebration(party)),
       ]);
+  }
 }
 
 class _KindTile extends StatelessWidget {

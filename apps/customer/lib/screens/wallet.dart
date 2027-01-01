@@ -90,6 +90,7 @@ class _WalletScreenState extends State<WalletScreen> {
             final due = all.where(_wallet.isDue).toList()..sort((a, b) => a.startsAt.compareTo(b.startsAt));
             final recent = _wallet.payments.take(3).toList();
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (!_wallet.open) const Notice('Paying in the app is off right now. Pay at the car wash.'),
               _DueCard(due),
               const SizedBox(height: Space.md),
               if (due.length > 1) ...[
@@ -100,7 +101,7 @@ class _WalletScreenState extends State<WalletScreen> {
               AppCard(padding: EdgeInsets.zero, child: Column(children: [
                 _Link(I.card, 'Ways to pay', '${_wallet.preferred.label} is your first choice', () => open(const PayMethodsScreen())),
                 const Divider(height: 1, indent: Space.md, endIndent: Space.md, color: C.border),
-                _Link(I.gift, 'Rewards', 'Nothing yet', () => open(const RewardsScreen())),
+                _Link(I.gift, 'Rewards', 'Loyalty cards and free washes', () => open(const RewardsScreen())),
               ])),
               const SizedBox(height: Space.md),
               SectionTitle('Recent activity', trailing: recent.isEmpty ? null : WashButton('See all', compact: true, look: ButtonLook.quiet, onPressed: () => open(const ActivityScreen()))),
@@ -126,7 +127,7 @@ class _DueCard extends StatelessWidget {
       Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: WalletCard(
           amount: kes(due.fold(0, (n, b) => n + b.totalKes)), name: app.me?.fullName ?? '', phone: phone == null ? null : _masked(phone)))),
       const SizedBox(height: Space.lg),
-      Text(due.isEmpty ? "You're all paid up" : one != null ? '${one.providerName}, ${shortDate(one.startsAt)}' : 'For ${due.length} bookings', style: T.strong, textAlign: TextAlign.center),
+      Text(due.isEmpty ? (_walletOf(context).open ? "You're all paid up" : 'Nothing to pay here') : one != null ? '${one.providerName}, ${shortDate(one.startsAt)}' : 'For ${due.length} bookings', style: T.strong, textAlign: TextAlign.center),
       const SizedBox(height: 12),
       due.isEmpty ? WashButton('Find a car wash', look: ButtonLook.outline, onPressed: () => Shell.openHome(context))
           : WashButton(one != null ? 'Pay now' : 'Pay the next one', onPressed: () => openPay(context, due.first)),

@@ -10,6 +10,7 @@ import 'package:washout/data/api.dart';
 import 'package:washout/data/app_state.dart';
 import 'package:washout/data/format.dart';
 import 'package:washout/data/google.dart';
+import 'package:washout/data/holidays.dart';
 import 'package:washout/data/models.dart';
 import 'package:washout/data/picture.dart';
 import 'package:washout/data/unlock.dart';
@@ -18,6 +19,7 @@ import 'package:washout/main.dart';
 import 'package:washout/screens/reviews.dart';
 import 'package:washout/screens/providers.dart';
 import 'package:washout/screens/auth.dart';
+import 'package:washout/screens/booking_options.dart';
 import 'package:washout/screens/bookings.dart';
 import 'package:washout/screens/card.dart';
 import 'package:washout/screens/contact.dart';
@@ -28,10 +30,12 @@ import 'package:washout/screens/profile.dart';
 import 'package:washout/screens/provider_detail.dart';
 import 'package:washout/screens/recovery.dart';
 import 'package:washout/screens/shell.dart';
+import 'package:washout/screens/summary.dart';
 import 'package:washout/screens/unlock.dart';
 import 'package:washout/screens/wallet.dart';
 import 'package:washout/theme/theme.dart';
 import 'package:washout/widgets/buttons.dart';
+import 'package:washout/widgets/celebration.dart';
 import 'package:washout/widgets/common.dart';
 import 'package:washout/widgets/motion.dart';
 import 'package:washout/widgets/photos.dart';
@@ -49,6 +53,11 @@ class MemoryStore implements TokenStore {
   Future<String?> readUnlock() async => choice;
   @override
   Future<void> writeUnlock(String? c) async => choice = c;
+  String? asked;
+  @override
+  Future<String?> readAsked() async => asked;
+  @override
+  Future<void> writeAsked(String id) async => asked = id;
 }
 
 class FakeUnlock implements PhoneUnlock {
@@ -109,6 +118,7 @@ void phone(WidgetTester t, [Size size = const Size(360, 760)]) {
 }
 
 void main() {
+  setUp(() => holidayClock = () => DateTime.utc(2027, 2, 2));
   test('formats use KES, Kenyan phones and Nairobi time', () {
     expect(kes(1500), 'KES 1,500');
     expect(normalizePhone('0712 345 678'), '+254712345678');
@@ -429,7 +439,7 @@ void main() {
         'createdAt': '2027-01-03T05:00:00.000Z', 'paidAt': status == 'paid' ? '2027-01-03T05:01:00.000Z' : null, 'refundStartedAt': null, 'refundedAt': null,
       };
   Api walletApi(Map<String, Handler> routes) => stateWith(routes).api;
-  testWidgets('real wallet: hidden until payments open, then pays through the server', (t) async {
+  testWidgets('real wallet: the tab is always there, says when payments are off, then pays through the server', (t) async {
     phone(t);
     var open = false, status = 'waiting';
     final asked = <Json>[], items = <Json>[];
@@ -443,11 +453,10 @@ void main() {
     Future<void> wait() async { for (var i = 0; i < 6; i++) { await t.pump(const Duration(milliseconds: 100)); } }
     Future<void> tap(Finder f) async { await t.ensureVisible(f); await t.pump(); await t.tap(f); await wait(); }
     await t.pumpWidget(host(s, const Shell())); await s.start(); await wait();
-    expect(find.text('Wallet'), findsNothing);
-    await tap(find.text('Profile'));
+    await tap(find.text('Wallet'));
+    expect(find.textContaining('off right now'), findsOneWidget); expect(find.text('Pay now'), findsNothing);
     open = true; await w.refresh(); await wait();
-    expect(find.text('Asha'), findsOneWidget, reason: 'the wallet appearing leaves people where they were');
-    await tap(find.text('Wallet')); expect(find.textContaining('Practice'), findsNothing);
+    expect(find.textContaining('off right now'), findsNothing); expect(find.textContaining('Practice'), findsNothing);
     await tap(find.text('Pay now')); await tap(find.text('Continue'));
     await t.drag(find.byIcon(I.forward), const Offset(400, 0)); await wait();
     expect(asked, [{'method': 'mpesa', 'phone': '+254712345678', 'expectedKes': 350}]);
@@ -681,6 +690,80 @@ void main() {
       'GET /v1/providers/p1/reviews': (_) => {'items': [{'id': 'r1', 'name': 'Brian K.', 'stars': 5, 'comment': 'Spotless', 'reply': 'Karibu', 'createdAt': '2027-01-01T05:00:00.000Z'}], 'total': 1200, 'average': 4.5, 'counts': [0, 0, 100, 500, 600]}});
     await s.start();
     for (final x in [const FavouritesScreen(), const RewardsScreen(), ReviewsScreen(Provider(rated)), RateScreen(Booking(booking('collected')))]) {
+      await t.pumpWidget(host(s, x, scale: 2)); await t.pumpAndSettle(); expect(t.takeException(), null, reason: '$x'); await t.pumpWidget(const SizedBox());
+    }
+  });
+  test('holidays fall on the right days', () {
+    String? on(int y, int m, int d) => holidayOn(DateTime.utc(y, m, d))?.name;
+    expect([on(2027, 12, 12), on(2027, 6, 1), on(2027, 2, 2)], ['Jamhuri Day', 'Madaraka Day', null]);
+    expect([easter(2027), easter(2028), easter(2029)], [DateTime.utc(2027, 3, 28), DateTime.utc(2028, 4, 16), DateTime.utc(2029, 4, 1)]);
+    expect([on(2027, 3, 26), on(2027, 3, 29)], ['Good Friday', 'Easter Monday']);
+    for (final (y, m, d) in [(2027, 3, 10), (2028, 2, 27), (2029, 2, 15)]) { expect(on(y, m, d), 'Idd-ul-Fitr'); expect(holidayOn(DateTime.utc(y, m, d - 1)), null); }
+    for (final (y, m, d) in [(2027, 5, 17), (2028, 5, 5), (2029, 4, 24)]) { expect(on(y, m, d), 'Idd-ul-Azha'); }
+    expect(holidayNear(DateTime.utc(2027, 12, 9))?.days, 3); expect(holidayNear(DateTime.utc(2027, 12, 8)), null);
+  });
+  testWidgets('home celebrates a holiday, says when one is near, and is normal otherwise', (t) async {
+    phone(t);
+    for (final (day, text, falls) in [(DateTime.utc(2027, 12, 12), 'Happy Jamhuri Day', true), (DateTime.utc(2027, 12, 10), 'Jamhuri Day is on Sunday. Book early.', false), (DateTime.utc(2027, 2, 2), 'Cleaner car. Happier you.', false)]) {
+      holidayClock = () => day;
+      final s = stateWith({}); await t.pumpWidget(host(s, const Shell())); await s.start(); await t.pumpAndSettle();
+      expect(find.textContaining(text, findRichText: true), findsWidgets, reason: text); expect(find.byType(Celebration), falls ? findsOneWidget : findsNothing);
+      await t.pumpWidget(const SizedBox());
+    }
+    for (final party in Party.values) {
+      await t.pumpWidget(MaterialApp(home: Celebration(party)));
+      for (var i = 0; i < 70; i++) { await t.pump(const Duration(milliseconds: 100)); }
+      expect(t.takeException(), null, reason: '$party'); expect(t.hasRunningAnimations, false, reason: 'plays once'); await t.pumpWidget(const SizedBox());
+    }
+  });
+  testWidgets('booking options: cancel from the card, and a car wash that does not allow it is explained', (t) async {
+    phone(t);
+    var status = 'confirmed', change = false, cancels = 0;
+    final s = stateWith({'GET /v1/bookings': (_) => {'items': [booking(status, change: change)]}, 'POST /v1/bookings/b1/cancel': (_) { cancels++; status = 'cancelled'; return booking(status); }});
+    await t.pumpWidget(host(s, const BookingsScreen())); await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Options')); await t.pumpAndSettle();
+    expect(find.textContaining('Call them instead'), findsNWidgets(2));
+    await t.tap(find.text('Cancel booking')); await t.pumpAndSettle(); expect(find.text('Cancel this booking?'), findsNothing);
+    await t.tapAt(const Offset(10, 10)); await t.pumpAndSettle();
+    change = true; s.touched(); await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Options')); await t.pumpAndSettle(); await t.tap(find.text('Cancel booking')); await t.pumpAndSettle();
+    expect((find.text('Cancel this booking?').evaluate().length, cancels), (1, 0), reason: 'asks first');
+    await t.tap(find.text('Cancel booking')); await t.pumpAndSettle();
+    expect(cancels, 1); expect(find.text('No upcoming bookings'), findsOneWidget);
+  });
+  testWidgets('a finished wash asks for stars once, and saves them', (t) async {
+    phone(t);
+    final now = DateTime.now().toUtc().subtract(const Duration(hours: 1)).toIso8601String(), sent = <Json>[], store = MemoryStore('refresh');
+    Json done() => {...booking('collected'), 'startsAt': now, 'endsAt': now, if (sent.isNotEmpty) 'review': {'stars': 5, 'comment': null, 'reply': null}};
+    AppState make() => stateWith({'GET /v1/me': (_) => me, 'GET /v1/bookings': (_) => {'items': [done()]}, 'PUT /v1/bookings/b1/review': (r) { sent.add(jsonDecode(r.body) as Json); return {}; }}, store: store);
+    var s = make();
+    await t.pumpWidget(host(s, const Shell())); await s.start(); s.touched(); await t.pumpAndSettle();
+    expect(find.text('How was your wash?'), findsOneWidget); expect(find.text('Save review'), findsNothing, reason: 'starts small');
+    await t.tap(find.text('Not now')); await t.pumpAndSettle(); s.touched(); await t.pumpAndSettle();
+    expect(find.text('How was your wash?'), findsNothing, reason: 'asked once');
+    await t.pumpWidget(const SizedBox()); store.asked = null; s = make();
+    await t.pumpWidget(host(s, const Shell())); await s.start(); s.touched(); await t.pumpAndSettle();
+    await t.tap(find.bySemanticsLabel('5 stars').last); await t.pumpAndSettle(); await t.tap(find.text('Save review')); await t.pumpAndSettle();
+    expect(sent, [{'stars': 5, 'comment': ''}]); expect(find.text('How was your wash?'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+  test('calendar link and shared text say where and when', () {
+    final b = Booking(booking('confirmed')), q = calendarLink(b).queryParameters;
+    expect((q['dates'], q['text'], q['location']), ('20270104T050000Z/20270104T053000Z', 'Car wash at Test Wash', 'Road, Kilimani'));
+    expect(shareText(b), contains('Mon, 4 Jan 2027, 8:00 AM'));
+  });
+  test('summary counts finished washes only, by Nairobi month', () {
+    Booking at(String when, {String status = 'collected', String plate = 'KDL 123A', int reward = 0}) => Booking({...booking(status), 'startsAt': when, 'endsAt': when, 'registration': plate, 'rewardKes': reward});
+    final s = WashSummary([at('2027-01-04T05:00:00Z'), at('2026-12-31T21:30:00Z', plate: 'KAA 1A'), at('2026-12-31T20:30:00Z', reward: 300), at('2027-01-05T05:00:00Z', status: 'cancelled')], today: DateTime.utc(2027, 1, 6));
+    expect((s.washes, s.spentThisYear, s.saved, s.favourite), (3, 700, 300, 'Test Wash'));
+    expect([for (final m in s.months) m.spent], [0, 0, 0, 0, 350, 700]); expect(s.months.first.month, DateTime.utc(2026, 8));
+    expect([for (final v in s.vehicles) (v.registration, v.washes)], [('KDL 123A', 2), ('KAA 1A', 1)]);
+    expect([daysAgo(s.vehicles.first.last.startsAt, DateTime.utc(2027, 1, 6)), daysAgo(s.vehicles.first.last.startsAt, DateTime.utc(2027, 1, 5))], ['2 days ago', 'yesterday']);
+  });
+  testWidgets('summary and options fit a small phone with double-size text', (t) async {
+    phone(t, const Size(320, 640));
+    final s = stateWith({'GET /v1/bookings': (_) => {'items': [booking('collected')]}, 'GET /v1/bookings/b1': (_) => booking('confirmed')});
+    for (final x in [const SummaryScreen(), const BookingScreen(id: 'b1'), Scaffold(body: SingleChildScrollView(child: SummaryCard([Booking(booking('collected'))])))]) {
       await t.pumpWidget(host(s, x, scale: 2)); await t.pumpAndSettle(); expect(t.takeException(), null, reason: '$x'); await t.pumpWidget(const SizedBox());
     }
   });

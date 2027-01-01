@@ -31,12 +31,8 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    final wallet = AppScope.read(context).wallet;
-    return ListenableBuilder(listenable: Listenable.merge([wallet]), builder: (context, _) => _tabs(context, wallet?.visible ?? false));
-  }
-
-  /// The number stays with its tab, so the wallet appearing does not move anyone to another one.
-  Widget _tabs(BuildContext context, bool wallet) {
+    // Always there, also while payments are switched off: it holds receipts and says how to pay.
+    final wallet = AppScope.read(context).wallet != null;
     final tabs = [
       (0, 'Home', I.home, I.homeOn), (1, 'Bookings', I.calendar, I.calendarOn),
       if (wallet) (3, 'Wallet', I.wallet, I.walletOn),
